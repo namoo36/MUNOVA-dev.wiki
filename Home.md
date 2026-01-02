@@ -4,7 +4,7 @@
 측정 결과를 기반으로 개선과 아키텍처 설계에 대한 판단 과정과 결과를 기록한 문서입니다.
 
 # 🔗 단계별 검증 및 개선 과정
-[Phase 1](https://github.com/namoo36/MUNOVA-dev/wiki/Phase-1)
+[Phase 1. TCP Websocket 연결 처리 한계 검증](https://github.com/namoo36/MUNOVA-dev/wiki/Phase-1)
 
 # ⚒️ 트러블 슈팅
 
