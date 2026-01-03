@@ -50,15 +50,44 @@
 > 💡WebSocket 통신은 HTTP Upgrade 이후에도 동일한 TCP 소켓을 사용하며, 커널 레벨의 데이터 흐름은 변하지 않는다.
 > 변화하는 것은 애플리케이션 레벨에서의 프로토콜 파싱 및 메시지 처리 방식이다.
 
+<br>
 
 ## 애플리케이션 레벨 흐름(Tomcat + Spring WebSocket(STOMP))
 ### 1️⃣ Tomcat 네트워크 I/O 처리 흐름
 - WebSocket 연결은 Tomcat은 NIO 기반 커넥터 사용
-- __주요 Thread 흐름__
-  1. Acceptor Thread : `accept()`호출 → socket FD를 `SocketChannel` 로 래핑 → Poller Thread의 Selector에 등록
-  2. Poller Thread : selector(epoll)를 통해 소켓 READ/WRITE 이벤트 감시
-  3. Worker Thread (Executor) : 이벤트 발생 시 실제 요청/프레임 처리를 수행
-> Acceptor → Poller → Worker 구조는 HTTP 요청과 WebSocket 프레임 처리 모두에 공통으로 사용
+- __TCP accept 단계 주요 Thread 흐름__
+  - __Acceptor Thread__ : `accept()`호출 → 새 연결에 대한 socket FD를 `SocketChannel` 로 래핑 → Poller Thread의 Selector에 등록
+  - __Poller Thread(NIO2 기반)__ : selector(epoll)를 통해 소켓 READ/WRITE 이벤트 감시
+  - __Worker Thread(Executor)__ : 이벤트 발생 시 실제 요청/프레임 처리를 수행
+> Acceptor → Poller → Worker 구조는 HTTP Upgrade 요청과 이후 WebSocket 프레임 처리 모두에 공통으로 사용
 
 ### 2️⃣ WebSocket Frame 수신 → STOMP 처리 흐름
-#### 1.
+- HTTP Upgrade가 완료되면, 동일한 TCP 소켓을 통해 WebSocket Frame 단위의 데이터 전달
+
+#### 1. WebSocket Frame 수신
+- Poller → Worker 를 거쳐 payload를 Spring 계층으로 전달
+
+#### 2. `SubProtocolWebSocketHandler`
+- WebSocket Frame에서 payload 추출
+- STOMP Frame 디코딩 (`CONNECT`, `SEND`, `SUBSCRIBE`, `DISCONNECT` 등)
+
+#### 3. `ClientInboundChannel` (Inbound 메시지 처리)
+- STOMP로 디코딩된 메시지는 `clientInboundChannel`로 publish 됨
+- 주요 구독자
+  - `SimpAnnotationMethodMessageHandler` : `@MessageMapping` 메서드 호출
+  - `SimpleBrokerMessageHandler` : `/topic`, `/queue` 목적지 처리
+  - `UserDestinationMessageHandler` : `/user` 개인 목적지 라우팅
+
+#### 4. 애플리케이션 메시지 처리 (`@MessageMapping`)
+- `clientInboundChannel`에 publish된 메시지는 내부적으로 `brokerChannel`로 전달
+- 주요 구독자
+  - `SimpleBrokerMessageHandler`
+  - `StompBrokerRelayMessageHandler`
+
+#### 5. 메시지 브로커 처리 (`brokerChannel`)
+- 메시지 발행(`convertAndSend()`) → Message Broker(`SimpleBrokerMessageHandler`) → 실제 클라이언트에게 메시지 발행(`ClientOutboundChannel`)
+
+#### 6. Outbound → WebSocket Frame 전송
+- 브로커 처리 결과 메시지는 `clientOutboundChannel`로 발행
+- `Spring Message` → `STOMP Frame` → `WebSocket Frame` → Tomcat WebSocket 엔진으로 전달 → Worker Thread가 send() 호출
+
