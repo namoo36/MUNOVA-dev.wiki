@@ -1,11 +1,8 @@
 본 문서는 Websocket(STOMP) 기반 채팅 시스템에서 메시지가 클라이언트에서 서버 어플리케이션까지 전달되는 전체 흐름을 Kernel 레벨과 Application 레벨로 나누어 정리한 학습 및 분석 기록이며, 이를 바탕으로 동시 접속이나 메시지 부하 테스트에서 병목 지점을 찾고 개선 방향을 정하는 근거로 활용했습니다.
 
-## Websocket
->- Socket : TCP/IP와 같은 네트워크 기능을 User Application이 사용할 수 있도록 추상화한 인터페이스 → 네트워크 연결 하나는 커널 자원, File Descriptor 를 하나씩 점유함
->- Websocket : 클라이언트와 서버 간 지속적으로 유지되는 양방향 통신 프로토콜
 <br>
 
-## 웹소켓 전체 흐름
+## WebSocket 전체 메시지 흐름
 <img width="1000" height="550" alt="munova (1)" src="https://github.com/user-attachments/assets/2fd44bf3-8ffc-4aa6-b6e6-6d5f28600468" />
 
 
@@ -54,3 +51,14 @@
 > 변화하는 것은 애플리케이션 레벨에서의 프로토콜 파싱 및 메시지 처리 방식이다.
 
 
+## 애플리케이션 레벨 흐름(Tomcat + Spring WebSocket(STOMP))
+### 1️⃣ Tomcat 네트워크 I/O 처리 흐름
+- WebSocket 연결은 Tomcat은 NIO 기반 커넥터 사용
+- __주요 Thread 흐름__
+  1. Acceptor Thread : `accept()`호출 → socket FD를 `SocketChannel` 로 래핑 → Poller Thread의 Selector에 등록
+  2. Poller Thread : selector(epoll)를 통해 소켓 READ/WRITE 이벤트 감시
+  3. Worker Thread (Executor) : 이벤트 발생 시 실제 요청/프레임 처리를 수행
+> Acceptor → Poller → Worker 구조는 HTTP 요청과 WebSocket 프레임 처리 모두에 공통으로 사용
+
+### 2️⃣ WebSocket Frame 수신 → STOMP 처리 흐름
+#### 1.
