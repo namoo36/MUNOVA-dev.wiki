@@ -3,7 +3,9 @@
 <br>
 
 ## WebSocket 전체 메시지 흐름
-<img width="1000" height="550" alt="munova (1)" src="https://github.com/user-attachments/assets/2fd44bf3-8ffc-4aa6-b6e6-6d5f28600468" />
+<img width="1000" height="500" alt="munova (1)" src="https://github.com/user-attachments/assets/2fd44bf3-8ffc-4aa6-b6e6-6d5f28600468" />
+
+> *WebSocket 메시지 흐름을 커널 레벨과 애플리케이션 레벨로 나누어 이해하는 과정에서 직접 작성한 구조도*
 
 
 ### 1️⃣ 클라이언트 → 서버 연결 요청
@@ -53,6 +55,12 @@
 <br>
 
 ## 애플리케이션 레벨 흐름(Tomcat + Spring WebSocket(STOMP))
+
+<img width="1000" height="400" alt="munova (4)" src="https://github.com/user-attachments/assets/d8c39d3b-0b88-4fb0-ae34-b594e8f6d4e0" />
+
+> *애플리케이션 레벨 메시지 처리 흐름을 직접 정리하며 작성한 구조도. Spring 공식 문서 개념적 흐름 참고해 재구성함*
+
+
 ### 1️⃣ Tomcat 네트워크 I/O 처리 흐름
 - WebSocket 연결은 Tomcat은 NIO 기반 커넥터 사용
 - __TCP accept 단계 주요 Thread 흐름__
@@ -78,16 +86,14 @@
   - `SimpleBrokerMessageHandler` : `/topic`, `/queue` 목적지 처리
   - `UserDestinationMessageHandler` : `/user` 개인 목적지 라우팅
 
-#### 4. 애플리케이션 메시지 처리 (`@MessageMapping`)
+#### 4. 메시지 브로커 처리 (`brokerChannel`)
 - `clientInboundChannel`에 publish된 메시지는 내부적으로 `brokerChannel`로 전달
 - 주요 구독자
   - `SimpleBrokerMessageHandler`
   - `StompBrokerRelayMessageHandler`
-
-#### 5. 메시지 브로커 처리 (`brokerChannel`)
 - 메시지 발행(`convertAndSend()`) → Message Broker(`SimpleBrokerMessageHandler`) → 실제 클라이언트에게 메시지 발행(`ClientOutboundChannel`)
 
 #### 6. Outbound → WebSocket Frame 전송
-- 브로커 처리 결과 메시지는 `clientOutboundChannel`로 발행
+- `clientOutboundChannel`로 온 메시지 처리
 - `Spring Message` → `STOMP Frame` → `WebSocket Frame` → Tomcat WebSocket 엔진으로 전달 → Worker Thread가 send() 호출
 
