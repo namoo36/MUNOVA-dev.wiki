@@ -3,7 +3,7 @@
 - 메시지 처리 비용을 제외한 상태에서 TCP 연결 수립 구간에서의 대규모 동시 연결 처리 한계 검증<br>
   (TCP 3-way handshake → HTTP Upgrade → STOMP CONNECTED)
 - 로컬 환경에서 **최대 15,000명 동시 접속 유지**를 목표
-> 본 테스트에서 동시 접속자 수 산정 근거 기준은 [⚙️테스트 환경 및 성능 목표](https://github.com/namoo36/MUNOVA-dev/wiki/%EB%B6%80%ED%95%98%ED%85%8C%EC%8A%A4%ED%8A%B8-%EC%84%B1%EB%8A%A5-%EB%AA%A9%ED%91%9C-%EB%B0%8F-%ED%85%8C%EC%8A%A4%ED%8A%B8-%ED%99%98%EA%B2%BD) 문서를 따른다.
+> 본 테스트에서 동시 접속자 수 산정 기준은 [⚙️테스트 환경 및 성능 목표](https://github.com/namoo36/MUNOVA-dev/wiki/%EB%B6%80%ED%95%98%ED%85%8C%EC%8A%A4%ED%8A%B8-%EC%84%B1%EB%8A%A5-%EB%AA%A9%ED%91%9C-%EB%B0%8F-%ED%85%8C%EC%8A%A4%ED%8A%B8-%ED%99%98%EA%B2%BD) 문서를 따른다.
 
 ### 2. 부하 시나리오 및 지표
 - __테스트 시나리오__:
