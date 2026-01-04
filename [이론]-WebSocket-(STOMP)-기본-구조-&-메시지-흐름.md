@@ -63,12 +63,14 @@
 
 
 ### 1️⃣ Tomcat 네트워크 I/O 처리 흐름
-- Websocket 연결은 Tomcat은 NIO 기반 커넥터로 처리됨
-- __TCP accept 단계 주요 Thread 흐름__
+
+- __Tomcat NIO Connector Thread 흐름__
   - __Acceptor Thread__ : `accept()`호출 → 새 연결에 대한 socket FD를 `SocketChannel` 로 래핑 → Poller Thread의 Selector에 등록
-  - __Poller Thread(NIO2 기반)__ : selector(epoll)를 통해 소켓 READ/WRITE 이벤트 감시
+  - __Poller Thread(NIO 기반)__ : selector(epoll)를 통해 소켓 READ/WRITE 이벤트 감시
   - __Worker Thread(Executor)__ : 이벤트 발생 시 실제 요청/프레임 처리를 수행
+
 > Acceptor → Poller → Worker 구조는 HTTP Upgrade 요청과 이후 Websocket 프레임 처리 모두에 공통으로 사용
+
 
 ### 2️⃣ Websocket Frame 수신 → STOMP 처리 흐름
 - HTTP Upgrade가 완료되면, 동일한 TCP 소켓을 통해 WebSocket Frame 단위의 데이터 전달
