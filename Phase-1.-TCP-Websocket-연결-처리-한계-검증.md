@@ -18,8 +18,10 @@
 ### 3. 문제 상황
 - __TCP 3way Handshake 및 accept 단계 실패 발생__
   - burst 상황에서 WebSocket 연결 지연 급증 및 성공률 급락
-  - 일부 연결은 STOMP `CONNECTED` 이전 단계에서 실패했고, OS 레벨 에러(`No file descriptors available`)가 관측됨
+  - 일부 연결은 STOMP `CONNECTED` 이전 단계에서 실패했고, OS 레벨 에러(`No file descriptors available`)가 관측됨 <br>
     → 애플리케이션 로직 진입 이전(TCP 3way handshake/accept 구간)에서 병목이 발생했다고 판단
+
+    <img width="800" height="100" alt="NoFD" src="https://github.com/user-attachments/assets/80d1607a-8c2a-407d-8df5-1f98c9608f13" />
 
 ### 4. 접근 방식
 - 각 컨테이너는 별도의 커널을 갖지 않고, Host의 OS 커널을 공유하되, 프로세스 단위의 상한을 가짐 
