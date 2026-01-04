@@ -1,19 +1,20 @@
-본 문서는 Websocket(STOMP) 기반 채팅 시스템에서 메시지가 클라이언트에서 서버 어플리케이션까지 전달되는 전체 흐름을 Kernel 레벨과 Application 레벨로 나누어 정리한 학습 및 분석 기록이며, 이를 바탕으로 동시 접속이나 메시지 부하 테스트에서 병목 지점을 찾고 개선 방향을 정하는 근거로 활용했습니다.
+본 문서는 Websocket(STOMP) 기반 채팅 시스템에서 메시지가 클라이언트에서 서버 어플리케이션까지 전달되는 전체 흐름을 kernel 레벨과 application 레벨로 나누어 정리한 학습 및 분석 기록이며, 이를 바탕으로 동시 접속이나 메시지 부하 테스트에서 병목 지점을 찾고 개선 방향을 정하는 근거로 활용했습니다.
 
 <br>
 
 ## WebSocket 전체 메시지 흐름
 <img width="1000" height="500" alt="munova (1)" src="https://github.com/user-attachments/assets/2fd44bf3-8ffc-4aa6-b6e6-6d5f28600468" />
 
-> *WebSocket 메시지 흐름을 커널 레벨과 애플리케이션 레벨로 나누어 이해하는 과정에서 직접 작성한 구조도*
+> *WebSocket 메시지 흐름을 kernel 레벨과 application 레벨로 나누어 이해하는 과정에서 직접 작성한 구조도*
 
 
 ### 1️⃣ 클라이언트 → 서버 연결 요청
 #### 1. 클라이언트 연결 요청 → `new WebSocket()`호출
-- 브라우저 네트워크 스택이 OS 커널에 `socket()` 요청 <br>
+- 브라우저 네트워크 스택이 TCP 소켓 생성 요청 <br>
+   → OS kernel에서 `socket()` 호출 <br>
    → Kernel level에서 `struct file` / `struct socket` / `struct sock` 생성 
 #### 2. TCP 3way handshake 연결
-- 브라우저 네트워크 스택이 OS 커널에 `connect()` 요청 <br>
+- 브라우저 네트워크 스택이 OS kernel에 `connect()` 요청 <br>
   → sock 구조체 TCP 상태 변경 (`sk_state = TCP_SYN_SENT`) <br>
   → `SYN` 전송 → `SYN-ACK` 수신 → `ACK` 전송 <br>
   → sock 구조체 TCP 상태 변경 (`sk_state = TCP_ESTABLISHED`)
@@ -23,7 +24,7 @@
 - __`socket()`__ → Kernel level에서 `struct file` / `struct socket` / `struct sock` 생성 
 - __`bind()`__ → 이 소켓이 어떤 IP/포트로 들어오는 요청을 받을지 결정
 - __`listen()`__ → 해당 socket 상태 변경 (`sk_state = TCP_LISTEN`) <br>
-> 해당 과정은 서버 애플리케이션 기동 시 한 번만 수행 <br>
+> 해당 과정은 서버 기동 시 한 번만 수행 <br>
 
 #### 1. 클라이언트의 SYN 수신
 - Syn queue에 `request_sock` 생성
@@ -35,8 +36,8 @@
 
 #### 3. accept() 호출
 - Kernel level에서 `struct file` / `struct socket` / `struct sock` 생성
-- 새로운 File Descriptor 할당, 애플리케이션에 FD 반환
-- 애플리케이션이 연결을 인지하고 사용 가능한 상태가 됨
+- 새로운 File Descriptor 할당, application에 FD 반환
+- application이 연결을 인지하고 사용 가능한 상태가 됨
 
 ### 3️⃣ 클라이언트의 HTTP upgrade 요청 전송
 #### 1. HTTP upgrade 요청 packet 전송
@@ -47,18 +48,18 @@
 ### 4️⃣ 서버에서 요청 수신
 - NIC DMA Ring buffer에서 수신
 - TCP/IP 스택 처리 후 sk_receive_queue에 적재
-- 이벤트 발생(selector) → 애플리케이션 레벨에서 recv()/read() → User space buffer로 이동
+- 이벤트 발생(selector) → application 레벨에서 recv()/read() → User space buffer로 이동
 
-> 💡WebSocket 통신은 HTTP Upgrade 이후에도 동일한 TCP 소켓을 사용하며, 커널 레벨의 데이터 흐름은 변하지 않는다.
-> 변화하는 것은 애플리케이션 레벨에서의 프로토콜 파싱 및 메시지 처리 방식이다.
+> 💡WebSocket 통신은 HTTP Upgrade 이후에도 동일한 TCP 소켓을 사용하며, kernel 레벨의 데이터 흐름은 변하지 않는다.
+> 변화하는 것은 application 레벨에서의 프로토콜 파싱 및 메시지 처리 방식이다.
 
 <br>
 
-## 애플리케이션 레벨 흐름(Tomcat + Spring WebSocket(STOMP))
+## Application 레벨 흐름(Tomcat + Spring WebSocket(STOMP))
 
 <img width="1000" height="400" alt="munova (4)" src="https://github.com/user-attachments/assets/d8c39d3b-0b88-4fb0-ae34-b594e8f6d4e0" />
 
-> *애플리케이션 레벨 메시지 처리 흐름을 직접 정리하며 작성한 구조도. Spring 공식 문서 개념적 흐름 참고해 재구성함*
+> *application 레벨 메시지 처리 흐름을 직접 정리한 구조도 (Spring 공식 문서의 개념적 흐름을 참고해 재구성)*
 
 
 ### 1️⃣ Tomcat 네트워크 I/O 처리 흐름
@@ -87,13 +88,13 @@
   - `UserDestinationMessageHandler` : `/user` 개인 목적지 라우팅
 
 #### 4. 메시지 브로커 처리 (`brokerChannel`)
-- `clientInboundChannel`에 publish된 메시지는 내부적으로 `brokerChannel`로 전달
+- `@MessageMapping` 처리 결과 또는 `convertAndSend()`로 발행된 메시지는 `brokerChannel`로 전달
 - 주요 구독자
   - `SimpleBrokerMessageHandler`
   - `StompBrokerRelayMessageHandler`
 - 메시지 발행(`convertAndSend()`) → Message Broker(`SimpleBrokerMessageHandler`) → 실제 클라이언트에게 메시지 발행(`ClientOutboundChannel`)
 
-#### 6. Outbound → WebSocket Frame 전송
+#### 6. Outboufnd → WebSocket Frame 전송
 - `clientOutboundChannel`로 온 메시지 처리
 - `Spring Message` → `STOMP Frame` → `WebSocket Frame` → Tomcat WebSocket 엔진으로 전달 → Worker Thread가 send() 호출
 
