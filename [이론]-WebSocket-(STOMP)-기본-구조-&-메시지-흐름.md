@@ -50,6 +50,7 @@
 - TCP/IP/Ethernet 헤더 부착 후 H/W 레벨 NIC로 전송
 
 <br> 
+
 ### 4️⃣ 서버에서 요청 수신
 - NIC DMA Ring buffer에서 수신
 - TCP/IP 스택 처리 후 sk_receive_queue에 적재
@@ -86,7 +87,7 @@ SpringApplication.run()
 ```
 > *Spring Boot는 Tomcat을 기동할 뿐이며, 실제 소켓 bind, backlog 설정, accept, 스레드 기동은 Tomcat 내부(NioEndpoint)에서 수행된다.*
 
-<br><br>
+<br>
 
 #### 2. NioEndpoint 흐름
 - `Connector.start()`가 호출되면, `AbstractProtocol.start()`의 실행으로 `NioEndpoint.start()`가 실행된다. `NioEndpoint.start()`는 크게 `bindWithCleanup()`, `startInternal()` 두 단계를 거쳐 실행된다.
@@ -96,7 +97,7 @@ SpringApplication.run()
 <br>
 
 #### 3. `bindWithCleanup()` - acceptCount 적용
-- 서버 소켓이 바인딩되는 과정은 bindWithCleanup() → bind() → initServerSocket() 순으로 진행된다. 이 과정에서 `acceptCount` 값이 `ServerSocketChannel.bind(address, backlog)` 두 번째 인자인 backlog로 전달되는데, 이는 TCP 3-way handshake 완료 후 `accept()`를 대기하는 accept queue의 최대 크기를 결정한다. Tomcat이 제공하는 기본 acceptCount 값은 100이다.
+- 서버 소켓이 바인딩되는 과정은` bindWithCleanup()` → `bind()` → `initServerSocket()` 순으로 진행된다. 이 과정에서 `acceptCount` 값이 `ServerSocketChannel.bind(address, backlog)` 두 번째 인자인 backlog로 전달되는데, 이는 TCP 3-way handshake 완료 후 `accept()`를 대기하는 accept queue의 최대 크기를 결정한다. Tomcat이 제공하는 기본 acceptCount 값은 100이다.
 
   <img width="600" alt="getAcceptAccount" src="https://github.com/user-attachments/assets/a44c10be-91c5-4fe1-8bb3-bf5f9de60905" />
 
@@ -104,9 +105,7 @@ SpringApplication.run()
 
 - 커널에서 accept queue의 크기는 최종적으로 다음과 같이 결정된다.
 
-```
-accept queue size = min(acceptCount, net.core.somaxconn)
-```
+  <img width="400" alt="acceptqueuesize" src="https://github.com/user-attachments/assets/f4d00749-05e1-4921-9ec1-14b5bdbef2fe" />
 
 
 <br>
@@ -117,17 +116,20 @@ accept queue size = min(acceptCount, net.core.somaxconn)
   2. `createExecutor()`: worker thread pool 생성 
   3. `pollerThread.start()`: Poller Thread 시작
   4. `startAcceptorThread()`: Accept Thread 시작
+<br>
   <img width="600" alt="startInternal" src="https://github.com/user-attachments/assets/11df6cb6-01d5-4ef0-a461-0af6cda58c0c" />
 
 <br>
 
 #### 5. Acceptor Thread
 - Acceptor Thread는 서버 소켓에 대해 반복적으로 `accept()`를 호출해 신규 TCP 연결을 수락한다. 이 때 Acceptor Thread는 `maxConnections`을 넘는지 확인한 후에 커널 accept queue에 접근해 신규 연결을 가져온다. 전체적인 흐름은 다음과 같다.
+
   1. `countUpOrAwaitConnection()` : 현재 연결 수가 `maxConnections`에 도달해 있는지 확인, 도달한 경우 `accept()`를 호출하지 않고 Acceptor는 여기서 대기하게 됨.
   2. `serverSocketAccept()`: 실제 `accept()` 호출 지점. `serverSocketAccept()`에서 예외 발생 시 `countDownConnection()` 을 통해 연결 카운트를 되돌림.
-
+  <br>
   <img width="600" alt="acceptThread" src="https://github.com/user-attachments/assets/23d4c1cb-a15a-4d14-b6bf-dcef994cb439" />
 
+<br>
 
 #### 6. NIO Connector 구성 스레드
 - __Acceptor Thread__ 
@@ -172,5 +174,5 @@ accept queue size = min(acceptCount, net.core.somaxconn)
 
 #### 5. Outboufnd → WebSocket Frame 전송
 - `clientOutboundChannel`로 온 메시지 처리
-- `Spring Message` → `STOMP Frame` → `WebSocket Frame` → Tomcat WebSocket 엔진으로 전달 → Worker Thread가 send() 호출
+- `Spring Message` → `STOMP Frame` → `WebSocket Frame` → Tomcat WebSocket 엔진으로 전달 → Worker Thread가 `send()` 호출
 
