@@ -58,10 +58,9 @@
 > *애플리케이션 레벨 메시지 처리 흐름을 직접 정리한 구조도 (Spring 공식 문서의 개념적 흐름을 참고해 재구성)*
 <br> 
 
-### 1️⃣ Tomcat 네트워크 I/O 처리 흐름
+## Tomcat 네트워크 I/O 처리 흐름
 
-
-#### 1. Spring Boot → Tomcat(NIO Connector)
+#### 1️⃣ Spring Boot → Tomcat(NIO Connector)
 Spring 애플리케이션을 기동하면 `SpringApplication.run(...)` 과정에서 `ApplicationContext`가 초기화되고, 웹 애플리케이션의 경우 `ServletWebServerApplicationContext`가 내장 WebServer(Tomcat) 를 생성 및 기동한다. Spring Boot의 기본 설정에서는 Tomcat의 NIO 기반 Connector가 사용되며, 전체적인 기동 흐름은 다음과 같다.
 
 ```
@@ -79,14 +78,14 @@ SpringApplication.run()
 
 <br>
 
-#### 2. NioEndpoint 흐름
+#### 2️⃣ NioEndpoint 흐름
 `Connector.start()`가 호출되면, `AbstractProtocol.start()`의 실행으로 `NioEndpoint.start()`가 실행된다. `NioEndpoint.start()`는 크게 `bindWithCleanup()`, `startInternal()` 두 단계를 거쳐 실행된다.
 
 <img width="400" alt="start" src="https://github.com/user-attachments/assets/7435d44a-8d0d-4ca6-adc6-e381ad385a33" />
 
 <br><br>
 
-#### 3. `bindWithCleanup()` - acceptCount 적용
+#### 3️⃣ `bindWithCleanup()` - acceptCount 적용
 서버 소켓이 바인딩되는 과정은` bindWithCleanup()` → `bind()` → `initServerSocket()` 순으로 진행된다. 이 과정에서 `acceptCount` 값이 `ServerSocketChannel.bind(address, backlog)` 두 번째 인자인 backlog로 전달되는데, 이는 TCP 3-way handshake 완료 후 `accept()`를 대기하는 accept queue의 최대 크기를 결정한다. Tomcat이 제공하는 기본 acceptCount 값은 100이다.
 
 <img width="600" alt="getAcceptAccount" src="https://github.com/user-attachments/assets/a44c10be-91c5-4fe1-8bb3-bf5f9de60905" />
@@ -102,7 +101,7 @@ accept queue size = min(acceptCount, net.core.somaxconn)
 
 <br>
 
-#### 4. `startInternal()` - maxConnections와 스레드 기동
+#### 4️⃣ `startInternal()` - maxConnections와 스레드 기동
 서버 소켓 bind 이후, startInternal()에서 실제 연결 수용 및 I/O 처리를 담당하는 구성 요소들이 시작된다. `startInternal()`에서 일어나는 주 동작들은 다음과 같다.
 1. `initializeConnectionLatch()` : `LimitLatch(maxConnections)`로 max-connections 값을 지정, 초기 값은 8*1024
 2. `createExecutor()`: worker thread pool 생성 
@@ -113,7 +112,7 @@ accept queue size = min(acceptCount, net.core.somaxconn)
 
 <br><br>
 
-#### 5. Acceptor Thread
+#### 5️⃣ Acceptor Thread
 Acceptor Thread는 서버 소켓에 대해 반복적으로 `accept()`를 호출해 신규 TCP 연결을 수락한다. 이 때 Acceptor Thread는 `maxConnections`을 넘는지 확인한 후에 커널 accept queue에 접근해 신규 연결을 가져온다. 전체적인 흐름은 다음과 같다.
 1. `countUpOrAwaitConnection()` : 현재 연결 수가 `maxConnections`에 도달해 있는지 확인, 도달한 경우 `accept()`를 호출하지 않고 Acceptor는 여기서 대기하게 됨.
 2. `serverSocketAccept()`: 실제 `accept()` 호출 지점. `serverSocketAccept()`에서 예외 발생 시 `countDownConnection()` 을 통해 연결 카운트를 되돌림.
@@ -122,15 +121,13 @@ Acceptor Thread는 서버 소켓에 대해 반복적으로 `accept()`를 호출�
 
 <br><br>
 
-#### 6. NIO Connector 구성 스레드
+#### 6️⃣ NIO Connector 구성 스레드
 - __Acceptor Thread__ 
   - `accept()`호출 → 새 TCP 연결 수락, `SocketChannel` 로 래핑 → Poller Thread의 Selector에 등록
   - `maxConnections` 제한 확인
-
 - __Poller Thread(NIO 기반)__ 
   - selector(epoll)를 통해 소켓 READ/WRITE 이벤트 감시
   - 이벤트 발생 시 Worker thread로 전달 
-
 - __Worker Thread(Executor)__ 
   - 이벤트 발생 시 실제 요청/프레임 처리를 수행
 
@@ -138,32 +135,41 @@ Acceptor Thread는 서버 소켓에 대해 반복적으로 `accept()`를 호출�
 <br>
 
 
-### 2️⃣ Websocket Frame 수신 → STOMP 처리 흐름
-- HTTP Upgrade가 완료되면, 동일한 TCP 소켓을 통해 WebSocket Frame 단위의 데이터 전달
+## Websocket Frame 수신 → STOMP 처리 흐름
+HTTP Upgrade가 완료되면, 동일한 TCP 소켓을 통해 WebSocket Frame 단위의 데이터 전달
 
-#### 1. WebSocket Frame 수신
+#### 1️⃣ WebSocket Frame 수신
 - Poller → Worker 를 거쳐 payload를 Spring 계층으로 전달
 
-#### 2. `SubProtocolWebSocketHandler`
+<br>
+
+#### 2️⃣ `SubProtocolWebSocketHandler`
 - __`STOMP` 프로토콜 처리 시작__
 - WebSocket Frame에서 payload 추출
 - STOMP Frame 디코딩 (`CONNECT`, `SEND`, `SUBSCRIBE`, `DISCONNECT` 등)
 
-#### 3. `ClientInboundChannel` (Inbound 메시지 처리)
+<br>
+
+#### 3️⃣ `ClientInboundChannel` (Inbound 메시지 처리)
 - STOMP로 디코딩된 메시지는 `clientInboundChannel`로 publish 됨
 - 주요 구독자
   - `SimpAnnotationMethodMessageHandler` : `@MessageMapping` 메서드 호출
   - `SimpleBrokerMessageHandler` : `/topic`, `/queue` 목적지 처리
   - `UserDestinationMessageHandler` : `/user` 개인 목적지 라우팅
 
-#### 4. 메시지 브로커 처리 (`brokerChannel`)
+<br>
+
+#### 4️⃣ 메시지 브로커 처리 (`brokerChannel`)
 - `@MessageMapping` 처리 결과 또는 `convertAndSend()`로 발행된 메시지는 `brokerChannel`로 전달
 - 주요 구독자
   - `SimpleBrokerMessageHandler`
   - `StompBrokerRelayMessageHandler`
 - 메시지 발행(`convertAndSend()`) → Message Broker(`SimpleBrokerMessageHandler`) → 실제 클라이언트에게 메시지 발행(`ClientOutboundChannel`)
 
-#### 5. Outboufnd → WebSocket Frame 전송
+<br>
+
+#### 5️⃣ Outboufnd → WebSocket Frame 전송
 - `clientOutboundChannel`로 온 메시지 처리
 - `Spring Message` → `STOMP Frame` → `WebSocket Frame` → Tomcat WebSocket 엔진으로 전달 → Worker Thread가 `send()` 호출
 
+<br>
