@@ -38,8 +38,8 @@
 ## 🔍 단계별 병목 요약
 | 단계 | 위치 | 병목 지표 | 부족 시 현상 | 영향 지표 |
 |---|---|---|---|---|
-| SYN 수신 | Kernel (SYN queue) | tcp_max_syn_backlog | SYN drop, 재전송 증가 | ws_connecting 증가 |
-| Handshake 완료 | Kernel (accept queue) | somaxconn, backlog | accept 지연 / drop | ws_connecting 증가 |
-| accept 처리 | App (Tomcat) | acceptCount | accept() 지연/중단 | 연결 실패 |
-| 연결 유지 | App (Tomcat) | maxConnections | 신규 연결 거부 | CONNECTED 실패 |
-| 자원 할당 | OS / Process | ulimit -n | FD 부족 에러 | accept() 실패 |
+| SYN 수신 | Kernel (SYN queue) | `tcp_max_syn_backlog` | SYN drop, 재전송 증가 | `ws_connecting` 증가 |
+| Handshake 완료 | Kernel (accept queue) | `somaxconn`, `backlog` | accept 지연 / drop | `ws_connecting` 증가 |
+| accept 처리 | App (Tomcat) | `acceptCount` | `accept()` 지연/중단 | 연결 실패 |
+| 연결 유지 | App (Tomcat) | `maxConnections` | 신규 연결 거부 | `ONNECTED` 실패 |
+| 자원 할당 | OS / Process | `ulimit -n` | FD 부족 에러 | `accept()` 실패 |
