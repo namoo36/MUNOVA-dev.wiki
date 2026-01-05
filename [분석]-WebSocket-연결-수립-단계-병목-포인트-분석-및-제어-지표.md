@@ -1,8 +1,9 @@
 본 문서는 WebSocket(STOMP) 기반 서비스에서 대규모 동시 접속이 발생할 때 TCP 연결 수립 단계에서 발생할 수 있는 병목 지점과, 이를 제어하기 위해 사용되는 주요 커널/애플리케이션 레벨 지표들을 정리한 분석 기록이다.
 
-## WebSocket 연결 수립 단계별 병목 지점 분해
+## WebSocket 연결 수립 단계별 병목 지점 분해\
 
-<img width="800" alt="munova (1)" src="https://github.com/user-attachments/assets/2d1e86b7-5281-4286-aa53-faee883aa415" />
+<img width="800" alt="munova (2)" src="https://github.com/user-attachments/assets/50765e03-b96b-43fa-a68c-9fb135fdd828" />
+
 
 > *연결 수립 흐름 요약 : SYN queue → accept queue → accept() → FD 자원 → Poller/Selector*
 
