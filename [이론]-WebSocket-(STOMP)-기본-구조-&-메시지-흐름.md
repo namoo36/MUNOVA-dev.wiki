@@ -64,12 +64,42 @@
 
 ### 1️⃣ Tomcat 네트워크 I/O 처리 흐름
 
-- __Tomcat NIO Connector Thread 흐름__
-  - __Acceptor Thread__ : `accept()`호출 → 새 연결에 대한 socket FD를 `SocketChannel` 로 래핑 → Poller Thread의 Selector에 등록
-  - __Poller Thread(NIO 기반)__ : selector(epoll)를 통해 소켓 READ/WRITE 이벤트 감시
-  - __Worker Thread(Executor)__ : 이벤트 발생 시 실제 요청/프레임 처리를 수행
+NIO Connector는 Tomcat이 제공하는 Nonblocking I/O 기반 커넥터 구현체로, 동시 연결의 효율적인 처리에 사용된다. NIO Connector 구성 요소 및 작동 흐름은 다음과 같다.
+- __Acceptor Thread__ : `accept()`호출 → 새 TCP 연결  수락, `SocketChannel` 로 래핑 → Poller Thread의 Selector에 등록
+- __Poller Thread(NIO 기반)__ : selector(epoll)를 통해 소켓 READ/WRITE 이벤트 감시
+- __Worker Thread(Executor)__ : 이벤트 발생 시 실제 요청/프레임 처리를 수행
 
-> Acceptor → Poller → Worker 구조는 HTTP Upgrade 요청과 이후 Websocket 프레임 처리 모두에 공통으로 사용
+
+Spring 애플리케이션을 기동하면 `SpringApplication.run(...)` 과정에서 내장 Tomcat이 시작되며, 이때 기본 설정에 따라 NIO 기반 Connector가 함께 시작된다. 내부 동작 흐름은 다음과 같다. 
+
+```
+SpringApplication.run()
+    └─ ...
+       └─ TomcatServletWebServerFactory.getWebServer()
+          └─ TomcatWebServer.start()
+             └─ Connector.start()
+                └─ AbstractProtocol.start()
+                   └─ NioEndpoint.bind()
+                   └─ NioEndpoint.start()
+```
+<br>
+
+Tomcat이 시작되는 과정에서 `Connector.start()`가 호출되면, `AbstractProtocol.start()`의 실행으로 NioEndpoint가 초기화되면서 `NioEndpoint.bind()` 및 `NioEndpoint.start()`가 순차적으로 호출되고 Acceptor Thread와 Poller Thread가 실행된다.
+
+<img width="600" height="400" alt="NioEndpoint" src="https://github.com/user-attachments/assets/f1e63a6f-6ac4-4b39-834a-0ff5e49ca2aa" />
+
+<br>
+
+소켓이 bind 되는 과정에서 `acceptCount` 값이 listen(backlog) 호출의 'backlog' 로 전달되며, 이는 TCP accept queue의 대기 연결 크기를 설정한다. Tomcat에서 기본 제공하는 `acceptCount` 값은 100이다.
+
+<img width="600" height="400" alt="getAcceptAccount" src="https://github.com/user-attachments/assets/a44c10be-91c5-4fe1-8bb3-bf5f9de60905" />
+
+<img width="600" height="150" alt="backlog " src="https://github.com/user-attachments/assets/cf059a3b-a370-4a3a-86b8-b129d45df741" />
+
+<img width="600" height="80" alt="defaultValue100" src="https://github.com/user-attachments/assets/91152840-c823-4b1d-a41a-49e4e77531d6" />
+
+<br>
+
 
 
 ### 2️⃣ Websocket Frame 수신 → STOMP 처리 흐름
