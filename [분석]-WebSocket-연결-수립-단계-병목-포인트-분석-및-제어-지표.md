@@ -2,7 +2,7 @@
 
 ## WebSocket 연결 수립 단계별 병목 지점 분해
 
-<img width="800" height="450" alt="munova (1)" src="https://github.com/user-attachments/assets/2d1e86b7-5281-4286-aa53-faee883aa415" />
+<img width="800" alt="munova (1)" src="https://github.com/user-attachments/assets/2d1e86b7-5281-4286-aa53-faee883aa415" />
 
 > *연결 수립 흐름 요약 : SYN queue → accept queue → accept() → FD 자원 → Poller/Selector*
 
