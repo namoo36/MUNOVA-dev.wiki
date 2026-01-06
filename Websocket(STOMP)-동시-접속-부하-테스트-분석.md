@@ -51,14 +51,14 @@ SYN 수신 | SYN backlog 부족으로 재전송/지연 | `tcp_max_syn_backlog`
 
 <br> 
 
-#### 1️⃣ File descriptor(ulimit) 상향
+#### Phase 1-1. File descriptor(ulimit) 상향
 - __접근__
   - `No file descriptors available` 에러 → `accept()` 호출 시 신규 소켓에 대한 FD 할당 실패로 인한 것으로 판단
 - __설정__
   - 목표 동접자 수(15,000) 및 JVM/프로세스 기본 사용량을 고려해 20,000으로 설정
   - `ulimit -n = 20000`
 
-#### 2️⃣ accept queue(backlog) 확장
+#### Phase 1-2. accept queue(backlog) 확장
 - __접근__
   - FD 문제 제거 후 handshake 성공률은 높아졌으나 `ws_connecting` 지연 여전히 발생
   - handshake 완료 속도 > `accept()` 속도 때문에 커널 큐가 포화된 것으로 판단
@@ -68,7 +68,7 @@ SYN 수신 | SYN backlog 부족으로 재전송/지연 | `tcp_max_syn_backlog`
   - `net.core.somaxconn = 4096`
   - `acceptCount = 4096` (listen backlog 값)
 
-#### 3️⃣ SYN backlog 튜닝
+#### Phase 1-3. SYN backlog 튜닝
 - __접근__
   - `SYN` 단계에서 재전송 및 handshake 지연이 누적될 경우 초기 연결이 급격히 느려짐
 - __설정__
