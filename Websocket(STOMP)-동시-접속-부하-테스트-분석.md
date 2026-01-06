@@ -39,7 +39,7 @@ WebSocket 연결 및 유지 실패 문제를 TCP 연결 수립 파이프라인�
 - 일부 연결은 STOMP `CONNECTED` 이전 단계에서 실패했고, OS 레벨 에러(`No file descriptors available`)가 관측됨 <br>
   → 애플리케이션 로직 진입 이전(TCP 3way handshake/`accept()` 구간)에서 병목이 발생했다고 판단
 
-  <img width="800" height="100" alt="NoFD" src="https://github.com/user-attachments/assets/80d1607a-8c2a-407d-8df5-1f98c9608f13" />
+  <img width="800" alt="NoFD" src="https://github.com/user-attachments/assets/80d1607a-8c2a-407d-8df5-1f98c9608f13" />
 
 #### 병목 요약
 
@@ -49,8 +49,7 @@ FD 할당 | FD 부족으로 accept() 실패 | `ulimit -n`
 Handshake 완료 | accept queue 포화로 완료 지연 | `net.core.somaxconn`, `acceptCount`
 SYN 수신 | SYN backlog 부족으로 재전송/지연 | `tcp_max_syn_backlog`
 
-<br> 
-
+<br>
 #### Phase 1-1. File descriptor(ulimit) 상향
 - __접근__
   - `No file descriptors available` 에러 → `accept()` 호출 시 신규 소켓에 대한 FD 할당 실패로 인한 것으로 판단
@@ -80,7 +79,7 @@ SYN 수신 | SYN backlog 부족으로 재전송/지연 | `tcp_max_syn_backlog`
   <br> 
 <img width="250" alt="acceptCount" src="https://github.com/user-attachments/assets/12d21d4d-18d7-4b91-a4a9-b5dea01c7531" /> 
 
-<br>
+<br><br>
 
 ### ⚙️ Phase 2. 연결 유지 상한
 #### 문제 상황
@@ -94,7 +93,7 @@ SYN 수신 | SYN backlog 부족으로 재전송/지연 | `tcp_max_syn_backlog`
 -- | -- | --
 accept 처리/동시 유지 | Tomcat이 동시에 유지 가능한 연결 상한에 도달 | `maxConnections`
 
-#### 1️⃣ `maxConnections` 확장
+#### Phase 2-1. `maxConnections` 확장
 - __가정__ 
   - Tomcat 기본 `maxConnections=8192` 가 동시 유지 상한을 만들어 `succeeded` 정체 유발
 - __설정__
@@ -106,22 +105,31 @@ accept 처리/동시 유지 | Tomcat이 동시에 유지 가능한 연결 상한
 <br><br>
 
 ## 5. 결과
-### 개선 전
+### Phase 1.
+
+#### 개선 전
 
 <img width="600" alt="image" src="https://github.com/user-attachments/assets/0aad0b36-e92d-44da-ab66-a0e81995111e" />
   
-### FD(ulimit) 튜닝 결과
+#### FD(ulimit) 튜닝 후
   
 <img width="600" alt="스크린샷 2025-12-24 153531" src="https://github.com/user-attachments/assets/03a7d2b2-fd85-481d-b579-119418c750bb" />
 
+
+#### 📌 개선 전 → 개선 후 비교 요약
+
+구간 | 개선 전 | 개선 후 | 변화
+-- | -- | -- | --
+5,000 VUs 성공률 | 48.36% | 100% | +51.6%p
+10,000 VUs 성공률 | 30.18% | 96.72% | +66.5%p (약 3.2배)
+15,000 VUs 성공률 | 측정 불가 | 92.54% | 신규 측정 가능
+5,000 VUs ws_connecting(avg) | 11.42s | 2.39s | 약 79% 감소
+
 - __`No file descriptors available` 에러 제거__
 - __handshake 성공률 최대 3배 이상 개선__
-  - 5,000 VUs: 48% → 100% (+51.6%p, 약 2.1배)
-  - 10,000 VUs: 30% → 96.7% (+66.5%p, 약 3.2배)
-  - 15,000 VUs: 신규 측정 가능(92.5%)
-- __초기 연결 지연 시간도 최대 79% 단축__
+- __초기 연결 지연 시간 최대 79% 단축__
   - 5,000 VUs 기준 `ws_connecting`(TCP handshake + accept + Upgrade): 11.42s → 2.39s (약 79% 감소)
-- __10k~15k 구간 여전히 초 단위 지연 발생, 대기열(backlog) 부족 가능성 확인__
+- __10k~15k 구간에서는 여전히 초 단위 지연 발생, 큐(backlog) 병목가능성 확인__
 
 
 ### TCP backlog(somaxconn / tcp_max_syn_backlog) 튜닝 결과__
