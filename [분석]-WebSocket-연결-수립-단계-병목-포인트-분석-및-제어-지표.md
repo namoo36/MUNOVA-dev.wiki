@@ -14,13 +14,13 @@
 
 #### 2️⃣ Handshake 완료 대기 (accept queue) 
 - __역할__: SYN → SYN-ACK → ACK 완료 후 애플리케이션 `accept()` 호출 전 완성된 TCP 연결(child sock) 보관
-- __부족 시__: handshake는 성공하지만, 애플리케이션 초기 연결 지연(`ws_connecting`) 증가 또는 연결 실패
+- __부족 시__: accept queue 포화 시 연결 완료 처리 지연, ACK 재전송 증가
 - __제어지표__: `net.core.somaxconn`, `listen(backlog)` (Tomcat: `acceptCount`)
 > 💡 실제 accept queue 크기는 `listen(backlog)`와 `net.core.somaxconn` 중 더 작은 값이 적용됨
 
 #### 3️⃣ 애플리케이션 accept 처리 (Tomcat Acceptor Thread)
 - __역할__: Acceptor Thread가 커널 accept queue에 대기 중인 연결에 `accept()`를 호출해 연결을 수락
-- __부족 시__: `accept()`가 수행되지 않아 커널 accept queue에 연결이 누적 → accept queue 포화 시 커널 단계에서 지연, 재전송, 연결 실패 발생
+- __부족 시__: `maxConnections`에 도달한 경우 `accept()`가 수행되지 않아 커널 accept queue에 연결이 누적 → accept queue 포화 시 커널 단계에서 지연, 재전송, 연결 실패 발생
 - __제어 지표__: `maxConnections`
 > 💡 maxConnections는 커널 큐가 아니라 Tomcat이` accept()` 호출할지 정하는 애플리케이션 레벨 제한값
 
@@ -32,9 +32,9 @@
 <br>
 
 ## 🔍 단계별 병목 요약
-| 단계 | 위치 | 병목 지표 | 부족 시 현상 | 영향 지표 |
+| 단계 | 위치 | 제어 지표 | 부족 시 | 영향 |
 |---|---|---|---|---|
 | SYN 수신 | Kernel (SYN queue) | `tcp_max_syn_backlog` | SYN drop, 재전송 증가 | `ws_connecting` 증가 |
 | Handshake 완료 | Kernel (accept queue) | `somaxconn`, `acceptCount` | accept 지연 / drop | `ws_connecting` 증가 |
 | accept 처리 | App (Tomcat) | `maxConnections` | `accept()` 지연/중단 | 연결 실패 |
-| 자원 할당 | OS / Process | `ulimit -n` | FD 부족 에러 | `accept()` 실패 |
+| 자원 할당 | OS / Process | `ulimit -n` |`accept()` 실패 | FD 부족 에러 |
