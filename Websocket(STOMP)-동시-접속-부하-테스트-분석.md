@@ -50,6 +50,7 @@ Handshake 완료 | accept queue 포화로 완료 지연 | `net.core.somaxconn`, 
 SYN 수신 | SYN backlog 부족으로 재전송/지연 | `tcp_max_syn_backlog`
 
 <br>
+
 #### Phase 1-1. File descriptor(ulimit) 상향
 - __접근__
   - `No file descriptors available` 에러 → `accept()` 호출 시 신규 소켓에 대한 FD 할당 실패로 인한 것으로 판단
@@ -105,45 +106,79 @@ accept 처리/동시 유지 | Tomcat이 동시에 유지 가능한 연결 상한
 <br><br>
 
 ## 5. 결과
-### Phase 1.
+### 📌 Phase 1. WebSocket 연결 성능 개선 결과
 
 #### 개선 전
 
 <img width="600" alt="image" src="https://github.com/user-attachments/assets/0aad0b36-e92d-44da-ab66-a0e81995111e" />
   
-#### FD(ulimit) 튜닝 후
+#### FD(`ulimit`) 튜닝 결과
   
 <img width="600" alt="스크린샷 2025-12-24 153531" src="https://github.com/user-attachments/assets/03a7d2b2-fd85-481d-b579-119418c750bb" />
 
 
-#### 📌 개선 전 → 개선 후 비교 요약
+#### 비교 요약
 
-구간 | 개선 전 | 개선 후 | 변화
--- | -- | -- | --
-5,000 VUs 성공률 | 48.36% | 100% | +51.6%p
-10,000 VUs 성공률 | 30.18% | 96.72% | +66.5%p (약 3.2배)
-15,000 VUs 성공률 | 측정 불가 | 92.54% | 신규 측정 가능
-5,000 VUs ws_connecting(avg) | 11.42s | 2.39s | 약 79% 감소
+VUs | 지표 | 개선 전 | 개선 후 | 변화
+-- | -- | -- | -- | --
+5,000 | `succeeded` | 48.36% (2,582) | 100% (5,000) | +51.64%p
+10,000 | `succeeded` | 30.18% (3,018) | 96.72% (9,672) | +66.54%p (≈3.2배)
+15,000 | `succeeded` | 측정 불가 | 92.54% (13,882) | 신규 측정
+5,000 | `ws_connecting` (avg) | 11.42s | 2.39s | -79%
+10,000 | `ws_connecting` (avg) | 13.26s | 4.68s | -64.7%
 
+
+#### 해석
 - __`No file descriptors available` 에러 제거__
 - __handshake 성공률 최대 3배 이상 개선__
 - __초기 연결 지연 시간 최대 79% 단축__
   - 5,000 VUs 기준 `ws_connecting`(TCP handshake + accept + Upgrade): 11.42s → 2.39s (약 79% 감소)
 - __10k~15k 구간에서는 여전히 초 단위 지연 발생, 큐(backlog) 병목가능성 확인__
 
-
-### TCP backlog(somaxconn / tcp_max_syn_backlog) 튜닝 결과__
+#### TCP backlog(somaxconn / tcp_max_syn_backlog) 튜닝 결과
 
 <img width="600" alt="스크린샷 2025-12-24 153531" src="https://github.com/user-attachments/assets/6eeee09f-08cd-4220-ae26-589dc86999d6" />
 
-- __성공률 추가 개선__
-  - 10,000 VUs: 96.7% → 99.18% (+2.46%p)
-  - 15,000 VUs: 92.5% → 96.27% (+3.73%p)
-- __handshake 지연 추가 단축__
-  - 5,000 VUs:
-    - `ws_connecting`(TCP → HTTP Upgrade): 2.39s → 1.15s (약 52% 감소)
-    - `ws_connect_time`(Websocket → STOMP CONNECTED): 3.63s → 1.67s (약 54% 감소)
-  - 15,000 VUs:
-    - `ws_connecting(avg)`(TCP → HTTP Upgrade): 10.76s → 7.44s (약 31% 감소)
-    - `ws_connect_time(avg)`(Websocket → STOMP CONNECTED): 15.056s → 10.382s (약 31% 감소)
+#### 비교 요약
 
+VUs | 지표 | backlog 튜닝 전 | backlog 튜닝 후 | 변화
+-- | -- | -- | -- | --
+5,000 | ws_connecting (avg) | 2.39s | 1.15s | -51.9%
+5,000 | ws_connect_time (avg) | 3.633s | 1.675s | -53.9%
+10,000 | succeeded | 96.72% | 99.18% | +2.46%p
+15,000 | succeeded | 92.54% | 96.27% | +3.73%p
+15,000 | ws_connecting (avg) | 10.76s | 7.44s | -30.9%
+
+
+#### 해석
+- SYN backlog 및 accept queue 확장으로 burst 초입의 handshake 재전송/지연 완화
+- `ws_connecting`, `ws_connect_time` 추가로 감소
+
+#### 결론 
+> TCP handshake 및 accept 단계에서의 커널 큐 병목을 제거하였다. 그 결과, 목표 동접(15,000)에서도 대부분의 연결이 `CONNECTED`까지 도달할 수 있는 상태가 되었으며, 이후 병목은 커널이 아닌 애플리케이션 레벨로 이동하였다.
+
+### Phase 2. 연결 유지(Active Session) 성능 개선 결과
+#### 개선 전
+- 10,000 VUs 이상에서 `succeeded`가 8,191 근처에서 정체
+- `session_duration`이 hold 시간을 넘기지 못함
+
+<img width="600" alt="load 개선전" src="https://github.com/user-attachments/assets/12e17eca-1c12-47d0-9863-b96747cd395d" />
+
+#### `maxConnections` 튜닝 후 결과
+
+<img width="600" alt="maxconnection" src="https://github.com/user-attachments/assets/0996cdf3-7c53-468e-8d91-4c2768a0e334" />
+
+#### 비교 요약
+
+VUs | 지표 | 개선 전 | 개선 후 | 변화
+-- | -- | -- | -- | --
+10,000 | succeeded | 81.91% (8,191) | 100% (10,000) | +18.09%p
+15,000 | succeeded | 54.60% (8,191) | 100% (15,000) | +45.40%p
+10,000 | session_duration | 1m16s | 1m30s | 목표 충족
+15,000 | session_duration | 56.29s | 1m30s | 목표 충족
+18,000 | succeeded | 측정 불가 | 90.81% (16,347) | 한계 구간 진입
+
+#### 해석
+- 성공한 연결만 통계에 포함되며 ws_connect_time이 오히려 감소한 것처럼 보였으나, 이는 CONNECT 성공한 소수 세션만 측정되었기 때문
+- succeeded 정체 지점이 Tomcat 기본 maxConnections=8192와 정확히 일치
+  → 커널 병목이 아닌 애플리케이션 동시 연결 상한 문제로 판단
