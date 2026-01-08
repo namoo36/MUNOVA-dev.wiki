@@ -4,7 +4,7 @@
 측정 결과를 기반으로 개선과 아키텍처 설계에 대한 판단 과정과 결과를 기록한 문서입니다.
 
 # 🔗 단계별 검증 및 개선 과정
-[Phase 1. TCP Websocket 연결 처리 한계 검증](https://github.com/namoo36/MUNOVA-dev/wiki/Phase-1.-TCP-Websocket-%EC%97%B0%EA%B2%B0-%EC%B2%98%EB%A6%AC-%ED%95%9C%EA%B3%84-%EA%B2%80%EC%A6%9D)
+[Phase 1. WebSocket(STOMP) 동시 접속 부하 테스트](https://github.com/namoo36/MUNOVA-dev/wiki/Websocket(STOMP)-%EB%8F%99%EC%8B%9C-%EC%A0%91%EC%86%8D-%EB%B6%80%ED%95%98-%ED%85%8C%EC%8A%A4%ED%8A%B8-%EB%B6%84%EC%84%9D)
 
 # ⚒️ 트러블 슈팅
 
