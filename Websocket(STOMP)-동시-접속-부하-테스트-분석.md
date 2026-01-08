@@ -1,7 +1,8 @@
 
 ## 1. 목표
-- 메시지 처리 비용을 제외한 상태에서 순수한 __TCP 연결 수립 구간(TCP 3-way handshake → HTTP Upgrade → STOMP CONNECTED)__에서의 대규모 동시 연결 및 유지 능력만을 테스트했다. STOMP CONNECTED 이후 메시지는 전송하지 않으며, 세션은 idle 상태로 유지된다.
+- 메시지 처리 비용을 제외한 상태에서 순수한 TCP 연결 수립 구간(TCP 3-way handshake → HTTP Upgrade → STOMP CONNECTED)에서의 대규모 동시 연결 및 유지 능력만을 테스트했다. STOMP CONNECTED 이후 메시지는 전송하지 않으며, 세션은 idle 상태로 유지된다.
 - 로컬 환경에서 **최대 15,000개의 동시 연결을 안정적으로 수립 및 유지**할 수 있는지를 테스트했다.
+
 > 본 테스트에서 동시 접속자 수 산정 기준은 [⚙️ 테스트 환경 및 성능 목표](https://github.com/namoo36/MUNOVA-dev/wiki/%EB%B6%80%ED%95%98%ED%85%8C%EC%8A%A4%ED%8A%B8-%EC%84%B1%EB%8A%A5-%EB%AA%A9%ED%91%9C-%EB%B0%8F-%ED%85%8C%EC%8A%A4%ED%8A%B8-%ED%99%98%EA%B2%BD) 문서를 따른다.
 <br> 
 
@@ -30,6 +31,10 @@
 ## 3. 단계별 병목 및 접근
 WebSocket 연결 및 유지 실패 문제를 TCP 연결 수립 단계 별로 나누고, 앞단 병목부터 순차적으로 제거하는 방식으로 접근하였다. 
 본 테스트는 Docker 환경에서 수행되었으며, 연결 수립 단계의 병목은 `docker-compose`를 통해 설정한 Host 커널 파라미터로, 동시 연결 상한은 애플리케이션(Tomcat) 설정으로 분리하여 개선하였다.
+
+WebSocket 단계별 내부 동작에 대한 정리 자료와 단계별 병목 지점 분석 및 제어 지표들에 대한 자세한 내용은 아래 위키에 정리해두었다.
+> → [📚 WebSocket (STOMP) 기본 구조 & 메시지 흐름](https://github.com/namoo36/MUNOVA-dev/wiki/%5B%EC%9D%B4%EB%A1%A0%5D-WebSocket-(STOMP)-%EA%B8%B0%EB%B3%B8-%EA%B5%AC%EC%A1%B0-&-%EB%A9%94%EC%8B%9C%EC%A7%80-%ED%9D%90%EB%A6%84) <br>
+> → [📚 WebSocket 연결 수립 단계 병목 포인트 분석 및 제어 지표](https://github.com/namoo36/MUNOVA-dev/wiki/%5B%EB%B6%84%EC%84%9D%5D-WebSocket-%EC%97%B0%EA%B2%B0-%EC%88%98%EB%A6%BD-%EB%8B%A8%EA%B3%84-%EB%B3%91%EB%AA%A9-%ED%8F%AC%EC%9D%B8%ED%8A%B8-%EB%B6%84%EC%84%9D-%EB%B0%8F-%EC%A0%9C%EC%96%B4-%EC%A7%80%ED%91%9C) <br>
 
 <br>
 
@@ -161,6 +166,7 @@ VUs | 지표 | backlog 튜닝 전 | backlog 튜닝 후 | 변화
 #### 결론 
 > TCP handshake 및 accept 단계에서의 커널 큐 병목을 제거하였다. 그 결과, 목표 동접(15,000)에서도 대부분의 연결이 `CONNECTED`까지 도달할 수 있었으며, 이후 병목은 커널이 아닌 애플리케이션 레벨(tomcat)로 이동하였다.
 
+<br>
 
 ### 📌 Phase 2. 연결 유지 성능 개선 결과
 #### 0️⃣ 개선 전
