@@ -6,7 +6,7 @@
 # 🔗 단계별 검증 및 개선 과정
 1️⃣ [Phase 1. WebSocket(STOMP) 동시 접속 부하 테스트](https://github.com/namoo36/MUNOVA-dev/wiki/Phase-1.-Websocket(STOMP)-%EB%8F%99%EC%8B%9C-%EC%A0%91%EC%86%8D-%EB%B6%80%ED%95%98-%ED%85%8C%EC%8A%A4%ED%8A%B8-%EB%B6%84%EC%84%9D)<br>
 
-2️⃣ [Phase 2. 메시지 Delivery 테스트](https://github.com/namoo36/MUNOVA-dev/wiki/%EB%A9%94%EC%8B%9C%EC%A7%80-Delivery-%ED%85%8C%EC%8A%A4%ED%8A%B8-%EB%B6%84%EC%84%9D)
+2️⃣ [Phase 2. RSocket(Netty) vs STOMP(Tomcat) 비교](https://github.com/namoo36/MUNOVA-dev/wiki/%EB%A9%94%EC%8B%9C%EC%A7%80-Delivery-%ED%85%8C%EC%8A%A4%ED%8A%B8-%EB%B6%84%EC%84%9D)
 
 # ⚒️ 트러블 슈팅
 
