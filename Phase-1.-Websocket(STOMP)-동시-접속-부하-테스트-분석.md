@@ -22,9 +22,13 @@
   - 지속적으로 유지 가능한 active WebSocket 세션 수
 
 ### 측정 지표
-- `ws_connecting`: TCP 3-way handshake → HTTP Upgrade 완료까지의 시간
-- `ws_connect_time`: HTTP Upgrade 완료 → STOMP `CONNECTED` frame 수신까지의 시간
-- `succeeded`: STOMP `CONNECTED`까지 도달한 비율
+
+단계 | 지표 | 의미
+-- | -- | --
+TCP 연결 수립 단계 | `ws_connecting` |TCP 3-way handshake → HTTP Upgrade 완료까지의 시간
+WebSocket → STOMP 초기화 단계 | `ws_connect_time` | HTTP Upgrade 완료 → STOMP `CONNECTED` frame 수신까지의 시간
+STOMP 세션 확보 결과 | `succeeded` | STOMP `CONNECTED`까지 도달한 비율
+
 
 <br>
 
