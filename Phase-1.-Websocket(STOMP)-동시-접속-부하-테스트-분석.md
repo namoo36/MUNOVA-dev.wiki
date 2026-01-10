@@ -25,9 +25,9 @@
 
 단계 | 지표 | 의미
 -- | -- | --
-TCP 연결 수립 단계 | `ws_connecting` |TCP 3-way handshake → HTTP Upgrade 완료까지의 시간
-WebSocket → STOMP 초기화 단계 | `ws_connect_time` | HTTP Upgrade 완료 → STOMP `CONNECTED` frame 수신까지의 시간
-STOMP 세션 확보 결과 | `succeeded` | STOMP `CONNECTED`까지 도달한 비율
+WebSocket 연결 | `ws_connecting` |TCP 3-way handshake → HTTP Upgrade 완료까지의 시간
+STOMP 연결 | `ws_connect_time` | HTTP Upgrade 완료 → STOMP `CONNECTED` frame 수신까지의 시간
+연결 성공 | `succeeded` | STOMP `CONNECTED`까지 도달한 비율
 
 
 <br>
