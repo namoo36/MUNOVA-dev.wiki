@@ -4,7 +4,7 @@
 측정 결과를 기반으로 개선과 아키텍처 설계에 대한 판단 과정과 결과를 기록한 문서입니다.
 
 # 🔗 단계별 검증 및 개선 과정
-1️⃣ [Phase 1. WebSocket(STOMP) 동시 접속 부하 테스트](https://github.com/namoo36/MUNOVA-dev/wiki/Websocket(STOMP)-%EB%8F%99%EC%8B%9C-%EC%A0%91%EC%86%8D-%EB%B6%80%ED%95%98-%ED%85%8C%EC%8A%A4%ED%8A%B8-%EB%B6%84%EC%84%9D)<br>
+1️⃣ [Phase 1. WebSocket(STOMP) 동시 접속 부하 테스트](https://github.com/namoo36/MUNOVA-dev/wiki/Phase-1.-Websocket(STOMP)-%EB%8F%99%EC%8B%9C-%EC%A0%91%EC%86%8D-%EB%B6%80%ED%95%98-%ED%85%8C%EC%8A%A4%ED%8A%B8-%EB%B6%84%EC%84%9D)<br>
 
 2️⃣ [Phase 2. 메시지 Delivery 테스트](https://github.com/namoo36/MUNOVA-dev/wiki/%EB%A9%94%EC%8B%9C%EC%A7%80-Delivery-%ED%85%8C%EC%8A%A4%ED%8A%B8-%EB%B6%84%EC%84%9D)
 
