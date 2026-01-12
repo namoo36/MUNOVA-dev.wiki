@@ -1,9 +1,9 @@
 
 ## 1. 목표
-- 메시지 처리 비용을 제외한 상태에서 순수한 TCP 연결 수립 구간(TCP 3-way handshake → HTTP Upgrade → STOMP CONNECTED)에서의 대규모 동시 연결 및 유지 능력만을 테스트했다. STOMP CONNECTED 이후 메시지는 전송하지 않으며, 세션은 idle 상태로 유지된다.
-- 로컬 환경에서 **최대 15,000개의 동시 연결을 안정적으로 수립 및 유지**할 수 있는지를 테스트했다.
+- 메시지 처리 비용을 제외한 상태에서 순수한 TCP 연결 수립 구간(TCP 3-way handshake → HTTP Upgrade → STOMP CONNECTED)에서의 대규모 동시 연결 및 유지 능력만을 검증하는 것을 목표로 진행하였습니다. STOMP CONNECTED 이후 메시지는 전송하지 않으며, 세션은 idle 상태로 유지되도록 진행했습니다.
+- 로컬 환경에서 **최대 15,000개의 동시 연결을 안정적으로 수립 및 유지**할 수 있는지를 목표로 했습니다.
 
-> 본 테스트에서 동시 접속자 수 산정 기준은 [⚙️ 테스트 환경 및 성능 목표](https://github.com/namoo36/MUNOVA-dev/wiki/%EB%B6%80%ED%95%98%ED%85%8C%EC%8A%A4%ED%8A%B8-%EC%84%B1%EB%8A%A5-%EB%AA%A9%ED%91%9C-%EB%B0%8F-%ED%85%8C%EC%8A%A4%ED%8A%B8-%ED%99%98%EA%B2%BD) 문서를 따른다.
+> 본 테스트에서 동시 접속자 수 산정 기준은 [⚙️ 테스트 환경 및 성능 목표](https://github.com/namoo36/MUNOVA-dev/wiki/%EB%B6%80%ED%95%98%ED%85%8C%EC%8A%A4%ED%8A%B8-%EC%84%B1%EB%8A%A5-%EB%AA%A9%ED%91%9C-%EB%B0%8F-%ED%85%8C%EC%8A%A4%ED%8A%B8-%ED%99%98%EA%B2%BD) 문서의 기준을 따랐습니다.
 <br> 
 
 ## 2. 부하 테스트 시나리오 및 지표
@@ -33,10 +33,10 @@ STOMP 연결 | `ws_connect_time` | HTTP Upgrade 완료 → STOMP `CONNECTED` fra
 <br>
 
 ## 3. 단계별 병목 및 접근
-WebSocket 연결 및 유지 실패 문제를 TCP 연결 수립 단계 별로 나누고, 앞단 병목부터 순차적으로 제거하는 방식으로 접근하였다. 
-본 테스트는 Docker 환경에서 수행되었으며, 연결 수립 단계의 병목은 `docker-compose`를 통해 설정한 Host 커널 파라미터로, 동시 연결 상한은 애플리케이션(Tomcat) 설정으로 분리하여 개선하였다.
+WebSocket 연결 및 유지 실패 문제를 TCP 연결 수립 단계 별로 분리하여 분석하고, 앞단 병목부터 순차적으로 제거하는 방식으로 접근하였습니다. 
+본 테스트는 Docker 환경에서 수행되었으며, 연결 수립 단계의 병목은 `docker-compose`를 통해 설정한 Host 커널 파라미터로 조정하였고, 동시 연결 상한은 애플리케이션(Tomcat) 설정을 통해 분리하여 개선하였습니다.
 
-WebSocket 단계별 내부 동작에 대한 정리 자료와 단계별 병목 지점 분석 및 제어 지표들에 대한 자세한 내용은 아래 위키에 정리해두었다.
+WebSocket 단계별 내부 동작에 대한 정리 자료와 단계별 병목 지점 분석 및 제어 지표들에 대한 자세한 내용은 아래 문서에 정리해두었습니다.
 > → [📚 WebSocket (STOMP) 기본 구조 & 메시지 흐름](https://github.com/namoo36/MUNOVA-dev/wiki/%5B%EC%9D%B4%EB%A1%A0%5D-WebSocket-(STOMP)-%EA%B8%B0%EB%B3%B8-%EA%B5%AC%EC%A1%B0-&-%EB%A9%94%EC%8B%9C%EC%A7%80-%ED%9D%90%EB%A6%84) <br>
 > → [📚 WebSocket 연결 수립 단계 병목 포인트 분석 및 제어 지표](https://github.com/namoo36/MUNOVA-dev/wiki/%5B%EB%B6%84%EC%84%9D%5D-WebSocket-%EC%97%B0%EA%B2%B0-%EC%88%98%EB%A6%BD-%EB%8B%A8%EA%B3%84-%EB%B3%91%EB%AA%A9-%ED%8F%AC%EC%9D%B8%ED%8A%B8-%EB%B6%84%EC%84%9D-%EB%B0%8F-%EC%A0%9C%EC%96%B4-%EC%A7%80%ED%91%9C) <br>
 
@@ -44,8 +44,8 @@ WebSocket 단계별 내부 동작에 대한 정리 자료와 단계별 병목 �
 
 ### ⚙️ Phase 1. 연결 수립(Handshake) 실패 → 커널/OS 병목 제거
 #### 문제 상황
-- burst 상황에서 WebSocket 연결 지연 급증 및 성공률 급락
-- 일부 연결은 STOMP `CONNECTED` 이전 단계에서 실패했고, OS 레벨 에러(`No file descriptors available`)가 관측됨 <br>
+- burst 구간에서 WebSocket 연결 지연이 급증하고 성공률이 급락하는 현상 발생
+- 일부 연결은 STOMP `CONNECTED` 이전 단계에서 실패, OS 레벨 에러(`No file descriptors available`)확인 <br>
   → 애플리케이션 로직 진입 이전(TCP 3way handshake/`accept()` 구간)에서 병목이 발생했다고 판단
 
   <img width="800" alt="NoFD" src="https://github.com/user-attachments/assets/80d1607a-8c2a-407d-8df5-1f98c9608f13" />
@@ -62,14 +62,14 @@ SYN 수신 | SYN backlog 부족으로 재전송/지연 | `tcp_max_syn_backlog`
 
 #### Phase 1-1. File descriptor(ulimit) 상향
 - __접근__
-  - `No file descriptors available` 에러 → `accept()` 호출 시 신규 소켓에 대한 FD 할당 실패로 인한 것으로 판단
+  - `No file descriptors available` 에러를 근거로 `accept()` 호출 시 신규 소켓에 대한 FD 할당에서 실패했다고 판단
 - __설정__
   - 목표 동접자 수(15,000) 및 JVM/프로세스 기본 사용량을 고려해 20,000으로 설정
   - `ulimit -n = 20000`
 
 #### Phase 1-2. accept queue(backlog) 확장
 - __접근__
-  - FD 문제 제거 후 handshake 성공률은 높아졌으나 `ws_connecting` 지연 여전히 발생
+  - FD 문제 제거 후 handshake 성공률은 개선되었으나, `ws_connecting` 지연 발생 
   - handshake 완료 속도가 `accept()` 속도를 초과했기 때문에 커널 큐가 포화된 것으로 판단
 - __설정__
   - accept queue 실제 크기 = `min(listen(backlog), net.core.somaxconn)`
@@ -81,8 +81,8 @@ SYN 수신 | SYN backlog 부족으로 재전송/지연 | `tcp_max_syn_backlog`
 - __접근__
   - `SYN` 단계에서 재전송 및 handshake 지연이 누적될 경우 초기 연결이 급격히 느려짐
 - __설정__
-  - SYN backlog가 accept queue보다 작으면 SYN 단계에서 먼저 병목이 발생하기 때문에 최소한 accept queue보다 크기가 커야 함.
-  - handshake 지연과 SYN 재전송 변동성의 완충을 고려했을 때 `somaxconn` 대비 2배 수준에서 가장 안정적인 결과를 보였다.
+  - SYN backlog가 accept queue보다 작으면 SYN 단계에서 먼저 병목이 발생하기 때문에 최소한 accept queue보다 크기가 커야 함
+  - handshake 지연과 SYN 재전송 변동성의 완충을 고려했을 때 `somaxconn` 대비 2배 수준에서 가장 안정적인 결과 확인
   - `tcp_max_syn_backlog = 2 × 4096 = 8192`
 
 <img width="400" alt="os" src="https://github.com/user-attachments/assets/d8a0f906-c9fa-4cd1-a1b6-1b4c412b0889" />
@@ -138,13 +138,13 @@ VUs | 지표 | 개선 전 | 개선 후 | 변화
 
 
 #### 해석
-`ulimit -n` 상향 이전에는 `accept()` 단계에서 FD 할당 실패가 발생하며 다수의 연결 요청이 실패했다. FD 튜닝 후에 개선된 내용은 다음과 같다.
+FD 튜닝 후에 개선된 내용은 다음과 같습니다.
 - __`No file descriptors available` 에러 제거__
 - __STOMP CONNECTED 기준 성공률 최대 약 3배 이상 개선__
 - __초기 연결 지연 시간 최대 79% 단축__
   - 5,000 VUs 기준 `ws_connecting`(TCP handshake + accept + Upgrade): 11.42s → 2.39s (약 79% 감소)
 
-다만 10k~15k 구간에서는 HTTP upgrade까지의 지연이 여전히 수 초 단위로 발생하였으며, 큐(backlog)에서 병목이 발생했을 가능성이 높다고 판단했다.
+다만 10k~15k 구간에서는 HTTP upgrade까지의 지연이 여전히 수 초 단위로 발생하였으며, 큐(backlog)에서 병목이 발생했을 가능성이 높다고 판단했습니다.
 
 <br>
 
@@ -168,7 +168,7 @@ VUs | 지표 | backlog 튜닝 전 | backlog 튜닝 후 | 변화
 - `ws_connecting`, `ws_connect_time` 지표 감소
 
 #### 결론 
-> TCP handshake 및 accept 단계에서의 커널 큐 병목을 제거하였다. 그 결과, 목표 동접(15,000)에서도 대부분의 연결이 `CONNECTED`까지 도달할 수 있었으며, 이후 병목은 커널이 아닌 애플리케이션 레벨(tomcat)로 이동하였다.
+> TCP handshake 및 accept 단계에서의 커널 큐 병목을 제거하고 목표 동접(15,000)에서도 대부분의 연결이 `CONNECTED`까지 도달할 수 있었습니다. 이후 병목은 커널이 아닌 애플리케이션 레벨(tomcat)로 이동하였습니다.
 
 <br>
 
@@ -194,17 +194,17 @@ VUs | 지표 | 개선 전 | 개선 후 | 변화
 18,000 | succeeded | 측정 불가 | 90.81% (16,347) | 한계 구간 진입
 
 #### 해석
-- 일부 구간에서 `ws_connect_time`이 오히려 감소한 것처럼 보였으나, 이는 성공한 연결만 통계에 포함되면서 `CONNECT` 성공한 소수만 측정되는 편향이 발생한 것으로 판단
+- 일부 구간에서 `ws_connect_time`이 오히려 감소한 것처럼 보였으나, 이는 성공한 연결만 통계에 포함되면서 `CONNECT` 성공한 소수만 측정되는 편향이 발생한 것으로 판단하였습니다.
 - succeeded 정체 지점이 Tomcat 기본 `maxConnections=8192`와 정확히 일치
   → 커널 병목이 아닌 애플리케이션 동시 연결 상한 문제로 판단
 
 #### 결론
-WebSocket 대규모 동시 접속에서 연결 실패는 단일 문제가 아닌, FD → TCP backlog → 애플리케이션 동시 연결 상한으로 이어지는 단계 별 병목의 연쇄로 인한 현상으로 각 단계를 순차적으로 제거함으로써 15,000 동시 접속 유지가 가능하도록 개선하였다.
+WebSocket 대규모 동시 접속에서 연결 실패는 단일 문제가 아닌, FD → TCP backlog → 애플리케이션 동시 연결 상한으로 이어지는 단계 별 병목의 연쇄로 인한 현상으로, 각 단계별 순차 개선을 통해 15,000 동시 접속 유지가 가능하도록 개선하였습니다.
 
 <br>
 
 ## 5. 다음 단계
 
-본 테스트를 통해 TCP 연결 수립부터 WebSocket(STOMP) `CONNECTED` 단계까지의 커널 및 애플리케이션 레벨 병목을 제거하고, 15,000 동시 연결을 안정적으로 수립·유지할 수 있음을 확인하였다.
+본 테스트를 통해 TCP 연결 수립부터 WebSocket(STOMP) `CONNECTED` 단계까지의 커널 및 애플리케이션 레벨 병목을 제거하고, 15,000 동시 연결을 안정적으로 수립·유지할 수 있음을 확인하였습니다.
 
-연결 수립 단계에 대한 검증이 완료됨에 따라, 이후 테스트는 메시지 전송 및 브로커 처리 경로의 병목을 분석하는 방향으로 진행하였다.
+연결 수립 단계에 대한 검증이 완료됨에 따라, 이후 테스트는 메시지 전송 및 브로커 처리 경로의 병목을 분석하는 방향으로 진행하였습니다.
