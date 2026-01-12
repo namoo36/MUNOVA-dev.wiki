@@ -26,18 +26,55 @@ __목적__ <br>
 
 단계 | 지표 | 의미
 -- | -- | --
-메시지 전송 | `msg_send_latency` | 클라이언트 → 서버 메시지 전송 완료
-DB 처리 | `db_commit_time` | 메시지 insert 완료까지 소요
-전달 완료 | `delivery_latency` | 서버 처리 → 상대방 수신까지 소요
+채팅방 생성 | `HTTP_req_failed` | 1:1 채팅방 생성 요청 시 병목 발생
+메시지 전송 | `msg_send_latency` | 클라이언트 → 서버 메시지 전송 지연 시간
+DB 처리 | `db_commit_time` | 메시지 insert 완료까지 시간
+전달 완료 | `delivery_latency` | 서버 처리 → 상대방 수신까지 시간
 총 처리 | `e2e_latency` | Send → DB 저장 → 수신 완료까지 전체 시간
 성공률 | `succeeded` | End-to-End 성공 비율
 안정성 | `session_duration` | 세션 유지 지속 시간
 오류 | `failed` | timeout · dropped · server error 비율
 
+
 <br>
 
 ## 3. 단계별 병목 및 접근
-이번 테스트에서 메시지 처리 능력은 네트워크 연결 성능 문제보다, 메시지 처리 경로의 구조 차이에 의해 병목이 달라진다.
+STOMP + Servlet 기반 구조에서 WebSocket 연결 후, 1:1 채팅방 생성 및 메시지 전송이 동시에 발생하는 환경을 대상으로 진행되었다. 테스트 결과, 사용자 수가 증가함에 따라 HTTP 요청 실패율과 메시지 처리 지연이 급격하게 증가했으며, 해당 현상이 어떤 지점에서 발생했는지를 시스템 레이어 별로 분석하였다.
+
+### __3-1. Application Layer__
+- VUs 증가에 따라 `HTTP_req_failed` 비율이 급격히 상승
+- 모니터링 결과 CPU 사용률 급증, Thread가 DB Connection 대기로 Blocking → Thread Pool Max 도달
+- WebSocket 세션 수는 정상적으로 유지됨(File Descriptor / Heap Memory 모두 안정적이며 Peak 미도달) <br>
+  
+> 📌 __*HTTP 단계에서 처리량이 한계에 도달하여 채팅방 생성 및 메시지 API 처리에 실패가 집중됨*__
+
+<img width="600" alt="image" src="https://github.com/user-attachments/assets/059342c8-cb9a-43ef-bd31-fe1799fd4444" />
+
+<br> 
+
+### __3-2. WebSocket Layer__
+- 테스트 결과 세션 수는 안정적으로 유지됨
+- 모니터링 결과 File Descriptor / Heap Memory 모두 안정적이며 Peak에 도달하지 않음 
+- 채팅방 생성만 단독 수행했을 때 Latency도 크지 않고 실패율도 0%로 유지되었음. 아래 표는 채팅방 단독 생성 결과
+<br>
+
+VUs | HTTP_req_failed | APILatency (avg)
+-- | -- | --
+1,000 | 0 | 18.55ms
+1,500 | 0 | 29.43ms
+2,000 | 0 | 385.24ms
+<br>
+
+> 📌__*병목은 WebSocket Connection 유지 구간이 아니라 비즈니스 로직 + DB 처리 구간에서 발생*__
+
+<br> 
+
+### __3-3. DB Layer__
+- MySQL 모니터링을 통해 InnoDB Lock 경쟁 증가 확인(`external_lock` 급증, `read_key` / `update` / `write` 모두 증가)
+- `SELECT` + `INSERT` + `UPDATE` 혼합 트래픽이 동시에 폭증하며 Lock 경합이 발생
+- 
+
+
 
 
 ## 4. 결과
