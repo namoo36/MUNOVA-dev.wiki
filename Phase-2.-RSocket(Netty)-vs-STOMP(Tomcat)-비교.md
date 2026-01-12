@@ -41,13 +41,15 @@ DB 처리 | `db_commit_time` | 메시지 insert 완료까지 시간
 ## 3. 단계별 병목 및 접근
 STOMP + Servlet 기반 구조에서 WebSocket 연결 후, 1:1 채팅방 생성 및 메시지 전송이 동시에 발생하는 환경을 대상으로 수행되었습니다. 테스트 결과, 사용자 수가 증가함에 따라 HTTP 요청 실패율과 메시지 처리 지연이 급격하게 증가했으며, 해당 현상이 어떤 지점에서 발생했는지를 시스템 레이어 별로 분석하였습니다.
 
+<br>
+
 ### __3-1. WebSocket & Application Layer__
 - VUs 증가에 따라 `HTTP_req_failed` 비율이 급격히 상승
 - 특히 채팅방 생성 및 메시지 저장 API 처리 실패 비율이 집중적으로 증가
 - 모니터링 결과 CPU 사용률 급증, Thread가 `DB Connection` 대기로 `Blocking` → Thread Pool Max 도달
-- WebSocket 세션 수는 정상적으로 유지됨(File Descriptor / Heap Memory 모두 안정적이며 Peak 미도달) <br>
+- WebSocket 세션 수는 정상적으로 유지됨(File Descriptor, Heap Memory 모두 안정적이며 Peak 미도달) <br>
   
-> 📌 __*병목은 WebSocket 연결 자체가 아닌, 연결 이후 처리되는 HTTP + DB + Blocking 구조에서 발생했다고 판단*__
+> 📌 *병목은 WebSocket 연결 자체가 아닌, 연결 이후 처리되는 HTTP API 처리 + DB 처리 + Blocking 구조에서 발생했다고 판단*
 
 <img width="600" alt="image" src="https://github.com/user-attachments/assets/059342c8-cb9a-43ef-bd31-fe1799fd4444" />
 
@@ -62,9 +64,9 @@ VUs | HTTP_req_failed | APILatency (avg)
 1,000 | 0 | 18.55ms
 1,500 | 0 | 29.43ms
 2,000 | 0 | 385.24ms
-<br>
 
-> 📌__*채팅방 생성 API 자체는 고부하를 견딜 수 있었지만, 채팅방 생성 부터 메시지 전송 및 지속적인 DB Write 부하가 동시에 발생하면서 병목이 발생했다고 판단*__
+> 📌 *채팅방 생성 API 자체는 고부하를 견딜 수 있었지만, 
+> 채팅방 생성부터 메시지 전송 및 지속적인 DB Write 부하가 동시에 발생하면서 병목이 발생했다고 판단*
 
 <br>
 
@@ -76,7 +78,7 @@ VUs | HTTP_req_failed | APILatency (avg)
     → 서비스 동작 구조와 유사 (채팅방 생성 시 다수 `INSERT` 수행 / 메시지 전송 시 `INSERT`+ `UPDATE` 수행)
   - `Com_select` 증가 → 채팅방 존재 여부 확인 / 참여자 및 방 정보 조회 등으로 `SELECT` 트래픽 증가
   - `Com_set_option` 증가 → 커넥션 생성·종료 반복 또는 Connection Pool 재사용 비효율 발생 <br>
-> 📌 메모리 여유는 있지만, 커넥션 관리 및 Write 중심 트래픽 증가로 DB 부담이 증가했음을 확인
+> 📌 *메모리 여유는 있지만, 커넥션 관리 및 Write 중심 트래픽 증가로 DB 부담이 증가했음을 확인*
 
   <img width="600" alt="image (1)" src="https://github.com/user-attachments/assets/61a782ae-a6e3-46e6-b3ae-061550942185" />
 
@@ -85,19 +87,47 @@ VUs | HTTP_req_failed | APILatency (avg)
 - __Lock 경쟁 발생__
   - `write`, `update`, `read_key` 증가 → 읽기 / 쓰기 혼합 부하
   - `external_lock` 급증 → 동시 요청을 처리하지 못해 내부적으로 대기열 형성 <br>
-> 📌 `SELECT` / `INSERT` / `UPDATE` 동시 폭주를 처리 못해서 InnoDB Lock 경쟁 발생, 처리 지연 발생
-
-<br> 
+> 📌 *`SELECT` / `INSERT` / `UPDATE` 동시 폭주를 처리 못해서 InnoDB Lock 경쟁 발생, 처리 지연 발생*
 
 - __Transaction 처리 오버헤드 증가__
   - `prepare` / `commit` 증가 → 동시에 처리해야 할 트랜잭션 수 증가
-> 📌 Lock 경합 + Transaction Context Switching 누적으로 처리 지연 확대
+> 📌 *Lock 경합 + Transaction Context Switching 누적으로 처리 지연 확대*
 
   <img width="600" alt="image (2)" src="https://github.com/user-attachments/assets/2bf620e2-085c-4c6e-8819-22ebfdfad8b7" />
 
+<br><br>
+
+### 3-4. Protocol Layer
+- Wireshark 기반 패킷 분석 결과, STOMP의 프레임 구조로 인한 오버헤드가 존재함을 확인
+- STOMP는 Text 기반 Frame 구조(`COMMAND + Header + Payload + Control Frame`)를 사용, 실제 Payload 대비 Header 비중이 높음
+- 단순 "hello" 전송 시 
+  - 송신 패킷 크기: 약 244 bytes
+  - 수신 패킷 크기: 약 400 bytes
+> 📌 *STOMP는 구조적으로 비교적 무거운 프로토콜이며, 대량 메시지 환경에서는 불필요한 오버헤드 누적으로 서버와 네트워크 부담을 늘리는 요소로 작용한다고 판단*
+
+<img width="600" alt="image (3)" src="https://github.com/user-attachments/assets/fb691fb4-07bc-412e-9d34-4c4bb4a20e1d" />
 
 
+<br><br>
 
+### STOMP + Servlet 구조 한계 정리
+모니터링 결과 및 문제점 분석 결과 성능 저하의 원인은 Servlet 기반 동기 처리 모델과 DB Write 중심 트래픽이 결합된 구조적 한계에서 비롯된 것으로 판단했습니다. 특히,
+
+- Servlet 기반 Thread-per-Request 모델 특성상 STOMP 메시지 처리 과정에서 DB I/O, 트랜잭션 처리, 커넥션 확보 대기 등으로 인해 Worker Thread가 Blocking 상태에 오래 머무르면서 Thread Pool 고갈
+- 시스템 자원은 여유가 있음에도 불구하고 Thread 리소스 고갈과 DB 처리 지연이 전체 처리 병목으로 확산
+
+이 경우 단순히 서버 스펙을 증설하거나 Thread Pool/DB 커넥션 풀을 확장하는 방식으로 일시적으로 처리 가능한 동시 요청 수는 늘릴 수 있지만 근본적인 해결책은 아니라고 판단했습니다. Thread 기반 Blocking 구조가 변하지 않는다면
+- Context Switching 비용 증가
+- CPU 스케줄링 부담
+- DB 동시 Write 경쟁 심화 
+
+와 같은 문제로 인해 성능 저하와 불안정성을 더 빠르게 유발할 수 있는 구조라고 판단했습니다.
+
+따라서 Thread-per-Request + Blocking I/O라는 처리 모델 자체를 전환하는 것이 근본적인 해결책이라 판단해 WebFlux + Netty 기반의 Non-Blocking Reactive 구조와 RSocket 기반 메시징 프로토콜을 도입하여 구조 전환을 진행하게 되었습니다.
+
+<br>
+
+### 3-5. RSocket + Netty + WebFlux 기반 접근
 
 
 
