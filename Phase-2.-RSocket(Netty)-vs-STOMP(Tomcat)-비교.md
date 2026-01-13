@@ -7,13 +7,13 @@
 <br> 
 
 ## 2. 부하 테스트 시나리오 및 지표
-__테스트 시나리오__
+### 테스트 시나리오
 - 각 WebSocket 세션은 연결 완료 후 **초당 1회 메시지를 전송**하도록 구성
 - 사용자 ramp-up(30s) → 유지(60s동안 메시지 초당 1회 전송) → ramp-down(30s)
 - 1:1 채팅방 생성 → 메시지 1초 1회 전송 → 응답 수신
 - VUs: 1,000 → 1,500 → 2,000 → 3,000
 
-__목적__ <br>
+### 목적
 
 대규모 WebSocket 동시 연결 환경에서 STOMP + Servlet(Tomcat) 구조와 RSocket + Netty 기반 구조의 성능 특성을 정량적으로 검증하는 것을 목적으로 하며, 이를 위해 다음 항목들을 비교합니다.
 - 연결 안정성: 고부하 상황에서 세션이 얼마나 안정적으로 유지되는지
@@ -43,7 +43,8 @@ STOMP + Servlet 기반 구조에서 WebSocket 연결 후, 1:1 채팅방 생성 �
 
 <br>
 
-### __3-1. WebSocket & Application Layer__
+## 3-1. STOMP + Servlet 구조 한계
+### WebSocket & Application Layer
 - VUs 증가에 따라 `HTTP_req_failed` 비율이 급격히 상승
 - 특히 채팅방 생성 및 메시지 저장 API 처리 실패 비율이 집중적으로 증가
 - 모니터링 결과 CPU 사용률 급증, Thread가 `DB Connection` 대기로 `Blocking` → Thread Pool Max 도달
@@ -53,9 +54,9 @@ STOMP + Servlet 기반 구조에서 WebSocket 연결 후, 1:1 채팅방 생성 �
 
 <img width="600" alt="image" src="https://github.com/user-attachments/assets/059342c8-cb9a-43ef-bd31-fe1799fd4444" />
 
-<br> <br> 
+<br> 
 
-### 3-2. 채팅방 생성 단독 수행 결과 
+### 채팅방 생성 단독 수행 결과 
 - 채팅방 생성만 단독 수행했을 때 Latency도 크지 않고 실패율도 0%로 유지되었음
 - 아래 표는 채팅방 단독 생성 결과
 
@@ -70,7 +71,7 @@ VUs | HTTP_req_failed | APILatency (avg)
 
 <br>
 
-### 3-3. DB Layer
+### DB Layer
 - __커넥션 비효율__
   - MySQL 내부 메모리 사용은 안정적이며 OOM 위험 없음 → 메모리 병목 아님
   - `INSERT` + `COMMIT` 동일 패턴으로 증가 <br>
@@ -81,13 +82,13 @@ VUs | HTTP_req_failed | APILatency (avg)
 > 📌 *메모리 여유는 있지만, 커넥션 관리 및 Write 중심 트래픽 증가로 DB 부담이 증가했음을 확인*
 
   <img width="600" alt="image (1)" src="https://github.com/user-attachments/assets/61a782ae-a6e3-46e6-b3ae-061550942185" />
-
 <br><br>
 
 - __Lock 경쟁 발생__
   - `write`, `update`, `read_key` 증가 → 읽기 / 쓰기 혼합 부하
   - `external_lock` 급증 → 동시 요청을 처리하지 못해 내부적으로 대기열 형성 <br>
 > 📌 *`SELECT` / `INSERT` / `UPDATE` 동시 폭주를 처리 못해서 InnoDB Lock 경쟁 발생, 처리 지연 발생*
+<br>
 
 - __Transaction 처리 오버헤드 증가__
   - `prepare` / `commit` 증가 → 동시에 처리해야 할 트랜잭션 수 증가
@@ -97,7 +98,7 @@ VUs | HTTP_req_failed | APILatency (avg)
 
 <br><br>
 
-### 3-4. Protocol Layer
+### Protocol Layer
 - Wireshark 기반 패킷 분석 결과, STOMP의 프레임 구조로 인한 오버헤드가 존재함을 확인
 - STOMP는 Text 기반 Frame 구조(`COMMAND + Header + Payload + Control Frame`)를 사용, 실제 Payload 대비 Header 비중이 높음
 - 단순 "hello" 전송 시 
@@ -127,10 +128,10 @@ VUs | HTTP_req_failed | APILatency (avg)
 
 <br>
 
-### 3-5. RSocket + Netty + WebFlux 기반 접근
+## 3-2. RSocket + Netty + WebFlux 기반 접근
 
-#### 모델 전환: Servlet → WebFlux
-- HTTP 처리 모델을  `Blocking` → `Non-Blocking Reactive Model`로 전환
+### 모델 전환: Servlet → WebFlux
+- HTTP 처리 모델을  `Blocking Servlet` → `Non-Blocking Reactive Model`로 전환
 - Spring WebFlux + Netty 기반 이벤트 루프 모델을 적용, Thread 점유 방식에서 이벤트 기반 처리로 전환
 
 
@@ -150,8 +151,9 @@ public OneToOneChatResponseDto createOneToOneChatRoom(...) {
 
 <details> <summary> <em>변경 후 (Non-Blocking, WebFlux 기반)</em> </summary>
 
-- `Mono`, `Flux` 기반으로 Non-Blocking Reactive 모델로 전환, 요청 처리 과정에서 Thread 점유 없이 비동기로 응답
-- `zipWith`, `flatMap`, `switchIfEmpty` 등을 이용해 비동기 데이터 흐름을 조합하는 방식으로 비즈니스 로직을 재구성
+- `Mono`, `Flux` 기반으로 Non-Blocking Reactive 모델로 전환
+-  요청 처리 시 Thread 점유 없이 비동기로 응답
+- `zipWith`, `flatMap`, `switchIfEmpty`로 비동기 데이터 조합 방식으로 비즈니스 로직을 재구성
 
 ```java
 public Mono<OneToOneChatResponseDto> createOneToOneChatRoom(Long productId, Long memberId) {
@@ -168,15 +170,16 @@ public Mono<OneToOneChatResponseDto> createOneToOneChatRoom(Long productId, Long
 </details>
 <br>
 
-#### 메시징 프로토콜 전환: STOMP → RSocket
-- 단순 `Pub/Sub` 중심 모델에서, `Request/Response` · `Fire&Forget` · `Streaming` 을 모두 지원하는 메시징 모델로 전환
-- `STOMP`의 단순 채널 구독 구조 대신, `RSocket`의 `Reactive Stream` 기반 메시징 모델을 적용
+### 메시징 프로토콜 전환: STOMP → RSocket
+- `Pub/Sub` 중심 모델에서, `Request/Response` · `Fire&Forget` · `Streaming` 을 모두 지원하는 메시징 모델로 전환
+- `STOMP`의 단순 채널 구독 구조 대신, `Reactive Stream` + `backpressure` 기반 안정적 메시지 구조 구축
 - 서버는 `ChatId` 단위로 메시지 스트림 관리, 각 클라이언트와 1:1로 바인딩된 Personal Stream 생성해 안정적인 메시지 전달
 
 <details> <summary> <em>기존 (STOMP 구조)</em> </summary>
 
 - 채팅방 = 단순 Topic
-- 해당 Topic 을 구독 중인 클라이언트만 메시지를 수신, 개별 사용자 스트림 제어·Backpressure 제어 불가
+- 해당 Topic 을 구독 중인 클라이언트만 메시지를 수신
+- 개별 사용자 스트림 제어 불가
 
 ```java
 @MessageMapping("/chat.sendMessage/{chatId}")
@@ -199,6 +202,14 @@ public Mono<OneToOneChatResponseDto> createOneToOneChatRoom(Long productId, Long
 <details> <summary> <em>변경 후 (RSocket Streaming 기반 구조)</em> </summary>
 
 - 클라이언트가 `chat.stream.{chatId}`로 Streaming 요청을 보내고, 서버는 `chatId + requester(세션)` 단위로 개인 `Sink`를 생성해 개인화된 `Flux` Stream 반환
+
+```arduino
+Client → stream 요청(chatId)
+   → Server(SessionManager)
+      → ChatId 기반 Sink 생성
+      → Requester 단위 개인 Sink 생성
+      → 사용자 전용 Flux 스트림 반환
+```
 
 ```java
 public Flux<ChatMessage> stream(Long chatId, Long memberId, RSocketRequester requester) {
@@ -226,20 +237,20 @@ public Sinks.Many<ChatMessage> getOrCreateSink(Long chatId, RSocketRequester req
 </details>
 <br>
 
-#### 세션 및 메시징 구조 재설계
+### 세션 및 메시징 구조 재설계
 - `STOMP` 기반 구조에서는 `Topic` 단위 Broadcast 만 가능하고, 사용자별 연결/세션 관리가 사실상 불가능
-- `RSocket` 환경에서 `RSocketRequester` 를 통해 사용자 별 세션 추적, 채팅방 단위 연결 관리, 개인 Sink 단위 메시지 제어가 가능하도록 구조 재설계
+- `RSocket` 환경에서 `RSocketRequester` 를 통해 사용자 별 세션 추적, 채팅방 단위 연결 관리, 개인 `Sink` 단위 메시지 제어가 가능하도록 재설계
 - __구현 목표__
   - 사용자 단위 / 채팅방 단위 / 세션 단위 구분 관리
   - 연결 종료나 채팅방 이탈 시 리소스(세션 · Sink) 자동 정리
   - 각 사용자에게 독립된 메시지 Stream 제공
-- RSocket 연결의 경우 아래와 같은 구조로 관리
+- 세션 관리 구조는 다음과 같다.
 
 | 구조 | 설명 |
 |------|------|
-| `RSocketRequester → userId` | 소켓 연결 주체가 누구인지 추적 |
-| `userId → Sessions` | 한 사용자가 여러 기기에서 접속해도 모두 관리 |
-| `chatId → Sessions` | 특정 채팅방에 참여 중인 세션 목록 관리 |
+| `RSocketRequester → userId` | 소켓 연결 주체 추적 |
+| `userId → Sessions` | 한 사용자 다중 기기 연결 관리 |
+| `chatId → Sessions` | 특정 채팅방 참여 세션 목록 관리 |
 | `RSocketRequester → chatIds` | 한 세션이 참여 중인 채팅방 목록 관리 |
 | `chatId → requester → Sink` | 사용자 개인 메시지 Stream 관리 |
 
@@ -317,7 +328,7 @@ public class RoomSessionManager {
 </details>
 <br>
 
-#### DB Layer 전환: JDBC → R2DBC
+### DB Layer 전환: JDBC → R2DBC
 - 동기 `Blocking JDBC` → 비동기 `Non-Blocking R2DBC` 로 전환
 - DB 조회/검증/검색 흐름을 Mono·Flux 기반 Reactive Query 구조로 재설계
 
@@ -382,6 +393,20 @@ public Flux<Chat> searchGroupChats(String keyword, List<Long> tagIds, Long membe
 <br>
 
 ## 4. 결과
+
+### 4-1. 개선 전: STOMP (Servlet 기반) 
+
+<img width="1061" height="308" alt="STOMP delivery" src="https://github.com/user-attachments/assets/6f2868c6-2b31-414e-97c8-d6d0db5bd357" />
+
+- 1,000 VUs까지는 안정적이었으나, 1,500 VUs부터 HTTP 요청 실패율 급증 (41%)
+- 2,000 VUs에서는 거의 79%가 실패, `End-to-End Latency` 급격히 증가
+- 메시지 전송/수신은 대부분 성공했지만, API 처리 지연 및 Thread Pool 고갈로 서비스 전체 안정성 저하
+
+### 4-2. 개선 후: RSocket + WebFlux + Netty
+
+- `CONNECT`, `JOIN`, `CHAT CREATE` 단계는 3,000 VUs까지 안정적으로 처리
+
+
 
 ## 5. 다음 단계
 
