@@ -413,6 +413,8 @@ __3) 해석__
 
 ### 4-2. 개선 후: RSocket + WebFlux + Netty
 
+<img width="600" alt="STOMP delivery" src="https://github.com/user-attachments/assets/b4825ef6-8e60-4839-89d9-a35515dd94d8" />
+
 __1) HTTP/API 처리__
 - `CONNECT`, `JOIN`, `CHAT CREATE` 단계는 3,000 VUs까지 안정적으로 처리
 
@@ -436,14 +438,17 @@ HTTP/API 처리 안정성 | 1,500 VUs부터 실패율 급증(41%), 2,000 VUs에�
 원인 | 메시지 처리 루틴이 HTTP API 처리와 독립적, `Worker Thread` 기반으로 버퍼 초과/Drop 적음  | `Sink` 버퍼 초과, 클라이언트 소비 속도보다 서버 발행 속도가 빨라 Drop 발생
 서버 자원 활용 | CPU, Memory 여유 있으나 Thread Pool 고갈 | Non-Blocking Event Loop로 Thread 점유 최소화, CPU/Memory 효율적
 
-
+<br>
 
 ### 4-3. 결론 
 
 `Servlet + STOMP` 구조에서는 동시 요청 처리 한계가 명확하게 드러나 대규모 동시 메시지 처리 환경에는 적합하지 않다고 판단했으며, 이에 따라 `RSocket + WebFlux + Netty` 기반으로 구조를 전환하여 HTTP/API 요청 안정성을 확보하고, 1,000 ~ 1,500 VUs 구간에서 메시지 처리 안정성을 확인할 수 있었습니다. 
-다만, 서버 발행 속도가 클라이언트 소비 속도를 초과하는 구간에서 `Sink Buffer` 초과와 `Backpressure` 미적용으로 메시지 손실과 지연이 발생했습니다. 
+
+다만, 일부 구간에서는 메시지 손실 및 지연이 발생했는데, 이는 서버 발행 속도가 클라이언트 소비 속도를 초과하고 `Backpressure` 미적용으로 Sink Buffer가 초과되면서 발생한 것으로 판단됩니다.
+
 이번 구조 전환을 통해 비동기 `Non-Blocking` 모델의 유효성을 검증할 수 있었으며, 안정적 메시징을 위해 `Backpressure` 적용과 확장 가능한 아키텍처 설계가 필요함을 확인했습니다.
 
+<br>
 
 ## 5. 다음 단계
 
