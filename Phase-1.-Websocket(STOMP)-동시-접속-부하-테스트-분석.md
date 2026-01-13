@@ -42,7 +42,7 @@ WebSocket 단계별 내부 동작에 대한 정리 자료와 단계별 병목 �
 
 <br>
 
-## 3-1. 연결 수립(Handshake) 실패 → 커널/OS 병목 제거
+## 3-1. TCP/Handshake 단계 병목 분석 및 커널/OS 튜닝
 ### 1) 문제 상황
 - burst 구간에서 WebSocket 연결 지연 급증, 일부 연결은 `STOMP CONNECTED` 이전 단계에서 실
 - OS 레벨 에러(`No file descriptors available`)확인 <br>
@@ -151,7 +151,7 @@ VUs | 지표 | backlog 튜닝 전 | backlog 튜닝 후 | 변화
 
 <br>
 
-## 3-2. 연결 유지 상한
+## 3-2. WebSocket 동시 연결 유지 한계 분석
 ### 1) 문제 상황
 - 일부만 `CONNECTED`까지 도달, 나머지는 `connecting` 상태로 대기하다 `timeout` 발생
 - `session_duration`이 목표보다 짧게 측정됨
