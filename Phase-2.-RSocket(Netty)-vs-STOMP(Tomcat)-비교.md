@@ -129,6 +129,260 @@ VUs | HTTP_req_failed | APILatency (avg)
 
 ### 3-5. RSocket + Netty + WebFlux 기반 접근
 
+#### 모델 전환: Servlet → WebFlux
+- HTTP 처리 모델을  `Blocking` → `Non-Blocking Reactive Model`로 전환
+- Spring WebFlux + Netty 기반 이벤트 루프 모델을 적용, Thread 점유 방식에서 이벤트 기반 처리로 전환
+
+
+<details> <summary> <em>기존(STOMP 구조 - 코드 보기)</em> </summary>
+
+```java
+@Transactional
+public OneToOneChatResponseDto createOneToOneChatRoom(...) {
+    Member buyer = memberRepository.findById(buyerId) ...
+    Product product = productRepository.findById(productId) ...
+    ...
+    return OneToOneChatResponseDto.of(...);
+}
+```
+
+</details>
+
+<details> <summary> <em>변경 후 (Non-Blocking, WebFlux 기반)</em> </summary>
+
+- `Mono`, `Flux` 기반으로 Non-Blocking Reactive 모델로 전환, 요청 처리 과정에서 Thread 점유 없이 비동기로 응답
+- `zipWith`, `flatMap`, `switchIfEmpty` 등을 이용해 비동기 데이터 흐름을 조합하는 방식으로 비즈니스 로직을 재구성
+
+```java
+public Mono<OneToOneChatResponseDto> createOneToOneChatRoom(Long productId, Long memberId) {
+    return getMember(memberId)
+        .zipWith(productRepository.findById(productId))
+        .flatMap(tuple -> {
+            ...
+            return chatMemberRepository.findExistingChatRoom(...)
+                .switchIfEmpty(createOneToOneChatRoom(...));
+        });
+}
+```
+
+</details>
+
+<br>
+
+#### 메시징 프로토콜 전환: STOMP → RSocket
+- 단순 `Pub/Sub` 중심 모델에서, `Request/Response` · `Fire&Forget` · `Streaming` 을 모두 지원하는 메시징 모델로 전환
+- `STOMP`의 단순 채널 구독 구조 대신, `RSocket`의 `Reactive Stream` 기반 메시징 모델을 적용
+- 서버는 `ChatId` 단위로 메시지 스트림 관리, 각 클라이언트와 1:1로 바인딩된 Personal Stream 생성해 안정적인 메시지 전달
+
+<details> <summary> <em>기존 (STOMP 구조)</em> </summary>
+
+- 채팅방 = 단순 Topic
+- 해당 Topic 을 구독 중인 클라이언트만 메시지를 수신, 개별 사용자 스트림 제어·Backpressure 제어 불가
+
+```java
+@MessageMapping("/chat.sendMessage/{chatId}")
+    public ChatMessageResponseDto sendMessage(
+            @DestinationVariable Long chatId,
+            @Payload ChatMessageRequestDto chatMessageRequestDto) {
+
+        ChatMessageResponseDto chatMessage =
+                chatMessageService.createChatMessage(chatMessageRequestDto, chatId);
+
+        // 특정 Topic 로 Broadcast
+        simpMessagingTemplate.convertAndSend("/msub/topic/" + chatId, chatMessage);
+
+        return chatMessage;
+    }
+```
+
+</details>
+
+<details> <summary> <em>변경 후 (RSocket Streaming 기반 구조)</em> </summary>
+
+- 클라이언트가 `chat.stream.{chatId}`로 Streaming 요청을 보내고, 서버는 `chatId + requester(세션)` 단위로 개인 `Sink`를 생성해 개인화된 `Flux` Stream 반환
+
+```java
+public Flux<ChatMessage> stream(Long chatId, Long memberId, RSocketRequester requester) {
+    Sinks.Many<ChatMessage> sink = sessionManager.getOrCreateSink(chatId, requester);
+    ...
+    sink.tryEmitNext(joinEvent);
+    return sink.asFlux(); 
+}
+
+...
+
+public Sinks.Many<ChatMessage> getOrCreateSink(Long chatId, RSocketRequester requester) {
+
+        // chatId 기준으로 Sink 그룹 확보
+        Map<RSocketRequester, Sinks.Many<ChatMessage>> sinkMap =
+                roomSinks1.computeIfAbsent(chatId, k -> new ConcurrentHashMap<>());
+
+        // requester(세션) 기준으로 개인 Sink 생성
+        return sinkMap.computeIfAbsent(requester, r -> {
+            return Sinks.many().unicast().onBackpressureBuffer();
+        });
+    }
+```
+
+</details>
+
+<br>
+
+#### 세션 및 메시징 구조 재설계
+- `STOMP` 기반 구조에서는 `Topic` 단위 Broadcast 만 가능하고, 사용자별 연결/세션 관리가 사실상 불가능
+- `RSocket` 환경에서 `RSocketRequester` 를 통해 사용자 별 세션 추적, 채팅방 단위 연결 관리, 개인 Sink 단위 메시지 제어가 가능하도록 구조 재설계
+
+- __구현 목표__
+  - 사용자 단위 / 채팅방 단위 / 세션 단위 구분 관리
+  - 연결 종료나 채팅방 이탈 시 리소스(세션 · Sink) 자동 정리
+  - 각 사용자에게 독립된 메시지 Stream 제공
+- RSocket 연결의 경우 아래와 같은 구조로 관리
+
+| 구조 | 설명 |
+|------|------|
+| `RSocketRequester → userId` | 소켓 연결 주체가 누구인지 추적 |
+| `userId → Sessions` | 한 사용자가 여러 기기에서 접속해도 모두 관리 |
+| `chatId → Sessions` | 특정 채팅방에 참여 중인 세션 목록 관리 |
+| `RSocketRequester → chatIds` | 한 세션이 참여 중인 채팅방 목록 관리 |
+| `chatId → requester → Sink` | 사용자 개인 메시지 Stream 관리 |
+
+<details> <summary> <em>세션 관리 구현</em> </summary>
+
+```java
+
+public class RoomSessionManager {
+    // RSocketRequester -> userId
+    private final Map<RSocketRequester, Long> requesterUserMap = new ConcurrentHashMap<>();
+    // userId -> Sessions
+    private final Map<Long, Set<RSocketRequester>> userSessions = new ConcurrentHashMap<>();
+    // chatId -> Sessions
+    private final Map<Long, Set<RSocketRequester>> roomSessions = new ConcurrentHashMap<>();
+    // RSocketRequester -> chatId
+    private final Map<RSocketRequester, Set<Long>> requesterChatMap = new ConcurrentHashMap<>();
+    // chatId -> RSocketRequester : Sinks
+    private final Map<Long, Map<RSocketRequester, Sinks.Many<ChatMessage>>> roomSinks1 = new ConcurrentHashMap<>();
+
+    // connect
+    public void onConnect(RSocketRequester requester) {
+        requester.rsocket()
+                .onClose()
+                .doFinally(signalType -> cleanUp(requester))
+                .subscribe();
+    }
+
+    // chat join
+    public void joinChat(Long chatId, Long userId, RSocketRequester requester) {
+        // RSocketRequester -> userId
+        requesterUserMap.put(requester, userId);
+        // user -> RSocketRequester
+        userSessions.computeIfAbsent(userId, k -> ConcurrentHashMap.newKeySet())
+                .add(requester);
+        // chatId -> RSocketRequester
+        roomSessions.computeIfAbsent(chatId, k -> ConcurrentHashMap.newKeySet())
+                .add(requester);
+        // RSocketRequester -> chatId
+        requesterChatMap.computeIfAbsent(requester, k -> ConcurrentHashMap.newKeySet())
+                .add(chatId);
+    }
+
+    // clean up
+    public void cleanUp(RSocketRequester requester) {
+        // RSocketRequester -> ChatId 제거
+        Set<Long> chatIds = requesterChatMap.remove(requester);
+        if (chatIds != null) {
+            for (Long chatId : chatIds) {
+
+                // chatId -> RSocketRequester 제거
+                Set<RSocketRequester> roomSet = roomSessions.get(chatId);
+                if (roomSet != null) roomSet.remove(requester);
+
+                // ChatId -> Sinks 제거
+                Map<RSocketRequester, Sinks.Many<ChatMessage>> sinkMap = roomSinks1.get(chatId);
+                if (sinkMap != null) {
+                    Sinks.Many<ChatMessage> sink = sinkMap.remove(requester);
+                    if (sink != null) sink.tryEmitComplete();
+                }
+            }
+        }
+        // RSocketRequester -> userId 제거
+        Long userId = requesterUserMap.remove(requester);
+        if (userId != null) {
+            // userId -> RSocketRequestser 제거
+            Set<RSocketRequester> userSet = userSessions.get(userId);
+            if (userSet != null) userSet.remove(requester);
+        }
+    }
+    
+   ...
+}
+```
+
+</details>
+
+<br>
+
+#### DB Layer 전환: JDBC → R2DBC
+- 동기 `Blocking JDBC` → 비동기 `Non-Blocking R2DBC` 로 전환
+- DB 조회/검증/검색 흐름을 Mono·Flux 기반 Reactive Query 구조로 재설계
+
+<details> <summary> <em>기존 (JDBC + JPA 기반 - Blocking)</em> </summary>
+
+- 요청 1건 = Thread 1개 점유
+- DB I/O 동안 Thread Blocking 발생
+
+```java
+@Repository
+public interface ChatMemberRepository extends CrudRepository<ChatMember, Long> {
+
+    @Query("SELECT cm FROM ChatMember cm JOIN cm.chatId c
+            WHERE cm.memberId.id = :memberId
+            AND c.productId.id = :productId
+            AND c.status = 'OPENED'")
+    Optional<ChatMember> findExistingChatRoom(Long memberId, Long productId);
+}
+```
+
+```java
+public List<Chat> findByNameAndTags(String keyword, List<Long> tagIds, Long memberId, Boolean isMine) {
+    return queryFactory
+        .selectFrom(chat)
+        .join(...)
+        .where(...)
+        .fetch();   // Blocking
+}
+```
+
+</details> <details> <summary> <em>변경 후 (R2DBC + Reactive Repository)</em> </summary>
+
+- `Optional` / `List` → `Mono` / `Flux` 구조로 변경
+- DB 호출 자체가 `Non-Blocking`, 이벤트 기반 처리
+
+```java
+public interface ChatMemberRepository 
+        extends ReactiveCrudRepository<ChatMember, Long> {
+
+    @Query("""
+        SELECT cm.*
+        FROM chat_member cm
+        JOIN chat c ON cm.chat_id = c.chat_id
+        WHERE cm.member_id = :memberId
+          AND c.product_id = :productId
+          AND c.status = 'OPENED'
+        LIMIT 1
+    """)
+    Mono<ChatMember> findExistingChatRoom(Long memberId, Long productId);
+}
+```
+
+```java
+@Override
+public Flux<Chat> searchGroupChats(String keyword, List<Long> tagIds, Long memberId, boolean isMine) {
+    return databaseClient.sql(dynamicSql)
+        .map((row, meta) -> Chat.fromRow(row))
+        .all();   // Non-Blocking Streaming
+}
+```
+</details>
 
 
 ## 4. 결과
