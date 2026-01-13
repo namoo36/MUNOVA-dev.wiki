@@ -23,6 +23,7 @@
 
 
 ### 측정 지표
+#### STOMP + Servlet 지표
 
 단계 | 지표 | 의미
 -- | -- | --
@@ -34,6 +35,18 @@ DB 처리 | `db_commit_time` | 메시지 insert 완료까지 시간
 성공률 | `succeeded` | End-to-End 성공 비율
 안정성 | `session_duration` | 세션 유지 지속 시간
 오류 | `failed` | timeout · dropped · server error 비율
+
+#### RSocket + WebFlux + Netty 지표
+
+단계 | 지표 | 의미
+-- | -- | --
+End-to-End 시작 | `E2E_startup` | 테스트 시작 후 End-to-End 첫 메시지 완료까지 시간
+End-to-End 처리 | `E2E_count` | End-to-End 성공 건수 / 총 요청 건수
+채팅방 생성 | `CHAT_CREATE` | 채팅방 생성 API 지연 시간
+연결 | `CONNECT` | RSocket 연결 지연 시간
+참여 | `JOIN` | 채팅방 참여 지연 시간
+메시지 처리 | `msg_latency` | 메시지 전송 → 수신까지 평균 지연 시간
+메시지 성공률 | `msg_sent/received` | 발행된 메시지 수 / 실제 수신된 메시지 수
 
 
 <br>
