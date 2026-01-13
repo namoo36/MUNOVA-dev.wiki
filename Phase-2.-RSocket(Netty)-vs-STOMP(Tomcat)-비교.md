@@ -134,7 +134,7 @@ VUs | HTTP_req_failed | APILatency (avg)
 - Spring WebFlux + Netty 기반 이벤트 루프 모델을 적용, Thread 점유 방식에서 이벤트 기반 처리로 전환
 
 
-<details> <summary> <em>기존(STOMP 구조 - 코드 보기)</em> </summary>
+<details> <summary> <em>기존 코드</em> </summary>
 
 ```java
 @Transactional
@@ -166,7 +166,6 @@ public Mono<OneToOneChatResponseDto> createOneToOneChatRoom(Long productId, Long
 ```
 
 </details>
-
 <br>
 
 #### 메시징 프로토콜 전환: STOMP → RSocket
@@ -225,13 +224,11 @@ public Sinks.Many<ChatMessage> getOrCreateSink(Long chatId, RSocketRequester req
 ```
 
 </details>
-
 <br>
 
 #### 세션 및 메시징 구조 재설계
 - `STOMP` 기반 구조에서는 `Topic` 단위 Broadcast 만 가능하고, 사용자별 연결/세션 관리가 사실상 불가능
 - `RSocket` 환경에서 `RSocketRequester` 를 통해 사용자 별 세션 추적, 채팅방 단위 연결 관리, 개인 Sink 단위 메시지 제어가 가능하도록 구조 재설계
-
 - __구현 목표__
   - 사용자 단위 / 채팅방 단위 / 세션 단위 구분 관리
   - 연결 종료나 채팅방 이탈 시 리소스(세션 · Sink) 자동 정리
@@ -318,7 +315,6 @@ public class RoomSessionManager {
 ```
 
 </details>
-
 <br>
 
 #### DB Layer 전환: JDBC → R2DBC
@@ -383,7 +379,7 @@ public Flux<Chat> searchGroupChats(String keyword, List<Long> tagIds, Long membe
 }
 ```
 </details>
-
+<br>
 
 ## 4. 결과
 
