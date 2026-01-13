@@ -142,8 +142,8 @@ VUs | 지표 | backlog 튜닝 전 | backlog 튜닝 후 | 변화
 15,000 | ws_connecting (avg) | 10.76s | 7.44s | -30.9%
 
 __해석__
-- SYN backlog 및 accept queue 확장으로 burst 초입의 handshake 재전송/지연 완화
-- `ws_connecting`, `ws_connect_time` 지표 감소
+- __SYN backlog 및 accept queue 확장으로 burst 초입의 handshake 재전송/지연 완화__
+- __`ws_connecting`, `ws_connect_time` 지표 감소__
 
 #### 결론
 > TCP handshake 및 accept 단계에서의 커널 큐 병목을 제거하고 목표 동접(15,000)에서도 대부분의 연결이 `CONNECTED`까지 도달할 수 있었습니다. 이후 병목은 커널이 아닌 애플리케이션 레벨(tomcat)로 이동하였습니다.
@@ -201,9 +201,9 @@ VUs | 지표 | 개선 전 | 개선 후 | 변화
 18,000 | succeeded | 측정 불가 | 90.81% (16,347) | 한계 구간 진입
 
 __해석__
-- 10,000~15,000 VUs에서도 모든 연결이 성공적으로 `CONNECTED` 상태에 도달
-- `session_duration`이 목표 hold 시간(90s)을 충족하여, WebSocket 세션 유지 상한 문제가 해소됨
-- 18,000 VUs 구간에서 연결 성공률이 90.81%로 하락하며, 리소스 한계 구간 진입 확인
+- __10,000~15,000 VUs에서도 모든 연결이 성공적으로 `CONNECTED` 상태에 도달__
+- __`session_duration`이 목표 hold 시간(90s)을 충족하여, WebSocket 세션 유지 상한 문제가 해소됨__
+- __18,000 VUs 구간에서 연결 성공률이 90.81%로 하락하며, 리소스 한계 구간 진입 확인__
 
 #### 결론
 > WebSocket 대규모 동시 접속에서 연결 실패는 단일 문제가 아닌, FD → TCP backlog → 애플리케이션 동시 연결 상한으로 이어지는 단계 별 병목의 연쇄로 인한 현상으로, 각 단계별 순차 개선을 통해 15,000 동시 접속 유지가 가능하도록 개선하였습니다.
