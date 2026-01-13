@@ -103,7 +103,7 @@ __SYN backlog 튜닝__
 #### FD(`ulimit`) 튜닝 결과
   
   <img width="600" alt="스크린샷 2025-12-24 153531" src="https://github.com/user-attachments/assets/03a7d2b2-fd85-481d-b579-119418c750bb" />
-<br>
+<br><br>
 
 __비교 요약__
 
@@ -129,8 +129,7 @@ __해석__
 #### TCP backlog(somaxconn / tcp_max_syn_backlog) 튜닝 결과
 
 <img width="600" alt="스크린샷 2025-12-24 153531" src="https://github.com/user-attachments/assets/6eeee09f-08cd-4220-ae26-589dc86999d6" />
-
-<br>
+<br><br>
 
 __비교 요약__
 
@@ -171,10 +170,10 @@ __`maxConnections` 확장__
 - __설정__
   - 목표 동접자 수(15,000)를 고려해 20,000으로 설정
   - `maxConnections=20000`
-  <br>
+
 <img width="250" alt="maxconnectino" src="https://github.com/user-attachments/assets/7f1021ba-213a-4629-b0fe-6d520fb5ab4a" />
 
-<br>
+<br><br>
 
 ### 3) 결과
 #### 개선 전
@@ -189,6 +188,7 @@ __`maxConnections` 확장__
 #### `maxConnections` 튜닝 후 결과
 
 <img width="600" alt="maxconnection" src="https://github.com/user-attachments/assets/0996cdf3-7c53-468e-8d91-4c2768a0e334" />
+<br><br>
 
 __비교 요약__
 
@@ -208,7 +208,7 @@ __해석__
 #### 결론
 > WebSocket 대규모 동시 접속에서 연결 실패는 단일 문제가 아닌, FD → TCP backlog → 애플리케이션 동시 연결 상한으로 이어지는 단계 별 병목의 연쇄로 인한 현상으로, 각 단계별 순차 개선을 통해 15,000 동시 접속 유지가 가능하도록 개선하였습니다.
 
-
+<br>
 
 ## 4. 다음 단계
 
