@@ -105,7 +105,7 @@ __SYN backlog 튜닝__
   <img width="600" alt="스크린샷 2025-12-24 153531" src="https://github.com/user-attachments/assets/03a7d2b2-fd85-481d-b579-119418c750bb" />
 <br>
 
-#### 비교 요약
+__비교 요약__
 
 VUs | 지표 | 개선 전 | 개선 후 | 변화
 -- | -- | -- | -- | --
@@ -116,7 +116,7 @@ VUs | 지표 | 개선 전 | 개선 후 | 변화
 10,000 | `ws_connecting` (avg) | 13.26s | 4.68s | -64.7%
 
 
-#### 해석
+__해석__
 
 - __`No file descriptors available` 에러 제거__
 - __STOMP CONNECTED 기준 성공률 최대 약 3배 이상 개선__
@@ -132,7 +132,7 @@ VUs | 지표 | 개선 전 | 개선 후 | 변화
 
 <br>
 
-#### 비교 요약
+__비교 요약__
 
 VUs | 지표 | backlog 튜닝 전 | backlog 튜닝 후 | 변화
 -- | -- | -- | -- | --
@@ -142,7 +142,7 @@ VUs | 지표 | backlog 튜닝 전 | backlog 튜닝 후 | 변화
 15,000 | succeeded | 92.54% | 96.27% | +3.73%p
 15,000 | ws_connecting (avg) | 10.76s | 7.44s | -30.9%
 
-#### 해석
+__해석__
 - SYN backlog 및 accept queue 확장으로 burst 초입의 handshake 재전송/지연 완화
 - `ws_connecting`, `ws_connect_time` 지표 감소
 
@@ -157,7 +157,7 @@ VUs | 지표 | backlog 튜닝 전 | backlog 튜닝 후 | 변화
 - `session_duration`이 목표보다 짧게 측정됨
 - `succeeded`가 특정 수치(8,192)에서 정체되는 패턴 관측
 
-#### 병목 요약
+__병목 요약__
 
 단계 | 병목 | 제어 지표
 -- | -- | --
@@ -190,7 +190,7 @@ __`maxConnections` 확장__
 
 <img width="600" alt="maxconnection" src="https://github.com/user-attachments/assets/0996cdf3-7c53-468e-8d91-4c2768a0e334" />
 
-#### 비교 요약
+__비교 요약__
 
 VUs | 지표 | 개선 전 | 개선 후 | 변화
 -- | -- | -- | -- | --
@@ -200,7 +200,7 @@ VUs | 지표 | 개선 전 | 개선 후 | 변화
 15,000 | session_duration | 56.29s | 1m30s | 목표 달성
 18,000 | succeeded | 측정 불가 | 90.81% (16,347) | 한계 구간 진입
 
-#### 해석
+__해석__
 - 10,000~15,000 VUs에서도 모든 연결이 성공적으로 `CONNECTED` 상태에 도달
 - `session_duration`이 목표 hold 시간(90s)을 충족하여, WebSocket 세션 유지 상한 문제가 해소됨
 - 18,000 VUs 구간에서 연결 성공률이 90.81%로 하락하며, 리소스 한계 구간 진입 확인
