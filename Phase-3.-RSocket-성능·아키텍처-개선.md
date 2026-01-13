@@ -31,5 +31,11 @@ End-to-End 처리 | E2E_count | End-to-End 성공 건수 / 총 요청 건수
 
 ## 3. 단계별 병목 및 접근
 
+## 3-1. Backpressure 적용과 MongoDB 기반 Reactive 저장소 도입
 
-
+### 1) 문제 상황
+- 클라이언트 메시지 전송 속도가 서버 처리 속도를 초과하면서 outbound buffer 포화, flush 지연 발생
+- flush 지연으로 인해 closeOutboundBufferForShutdown 호출 및 TCP 채널 닫힘
+- 일부 메시지 손실 및 End-to-End Latency 급증
+- 서버 keepalive 전송 지연 → 메시지 전송 기능 일시 멈춤
+- RSocket 설계상 Backpressure가 동작했지만, 클라이언트 전송 속도가 너무 빨라 정상 작동하지 않음
