@@ -166,25 +166,15 @@ VUs | 지표 | backlog 튜닝 전 | backlog 튜닝 후 | 변화
 - `session_duration`이 목표보다 짧게 측정됨
 - `succeeded`가 특정 수치(8,192)에서 정체되는 패턴 관측
 
-<br>
-
 ### 2) 원인 분석
 - Tomcat 기본 설정 값인 `maxConnections=8192`가 동시 유지 가능한 연결 수 상한을 만들어 `succeeded` 지표 정체 발생
 - 성공한 연결만 통계에 포함되어 `ws_connect_time`이나 `session_duration`이 실제보다 짧게 측정되는 현상 발생
-
-__병목 요약__
-
-단계 | 병목 | 제어 지표
--- | -- | --
-동시 연결 유지 | Tomcat이 동시에 유지 가능한 연결 상한에 도달 | `maxConnections`
-
-<br>
 
 ### 3) 개선
 - 목표 동접자 수(15,000)를 고려하여 `maxConnections`를 20,000으로 조정
 - `maxConnections=20000`
 
-<img width="250" alt="maxconnectino" src="https://github.com/user-attachments/assets/7f1021ba-213a-4629-b0fe-6d520fb5ab4a" />
+<img width="320" alt="maxconnectino" src="https://github.com/user-attachments/assets/7f1021ba-213a-4629-b0fe-6d520fb5ab4a" />
 
 <br>
 
@@ -218,7 +208,7 @@ VUs | 지표 | 개선 전 | 개선 후 | 변화
 15,000 | session_duration | 56.29s | 1m30s | 목표 달성
 18,000 | succeeded | 측정 불가 | 90.81% (16,347) | 한계 구간 진입
 
-
+<br>
 
 #### ③ 결론
 - WebSocket 대규모 동시 접속에서 발생하는 연결 실패는 `FD` → `TCP backlog` → `Tomcat` 동시 연결 상한으로 이어지는 단계별 병목으로 발행한 것을 확인했습니다.
