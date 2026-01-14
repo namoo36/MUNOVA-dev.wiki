@@ -57,7 +57,7 @@ STOMP + Servlet 기반 구조에서 WebSocket 연결 후, 1:1 채팅방 생성 �
 <br>
 
 ## 3-1. STOMP + Servlet 구조 한계
-### WebSocket & Application Layer
+### 1) WebSocket & Application Layer
 - VUs 증가에 따라 `HTTP_req_failed` 비율이 급격히 상승
 - 특히 채팅방 생성 및 메시지 저장 API 처리 실패 비율이 집중적으로 증가
 - 모니터링 결과 CPU 사용률 급증, Thread가 `DB Connection` 대기로 `Blocking` → Thread Pool Max 도달
@@ -69,7 +69,7 @@ STOMP + Servlet 기반 구조에서 WebSocket 연결 후, 1:1 채팅방 생성 �
 
 <br> 
 
-### 채팅방 생성 단독 수행 결과 
+### 2) 채팅방 생성 단독 수행 결과 
 - 채팅방 생성만 단독 수행했을 때 Latency도 크지 않고 실패율도 0%로 유지되었음
 - 아래 표는 채팅방 단독 생성 결과
 
@@ -84,7 +84,7 @@ VUs | HTTP_req_failed | APILatency (avg)
 
 <br>
 
-### DB Layer
+### 3) DB Layer
 - __커넥션 비효율__
   - MySQL 내부 메모리 사용은 안정적이며 OOM 위험 없음 → 메모리 병목 아님
   - `INSERT` + `COMMIT` 동일 패턴으로 증가 <br>
@@ -111,7 +111,7 @@ VUs | HTTP_req_failed | APILatency (avg)
 
 <br><br>
 
-### Protocol Layer
+### 4) Protocol Layer
 - Wireshark 기반 패킷 분석 결과, STOMP의 프레임 구조로 인한 오버헤드가 존재함을 확인
 - STOMP는 Text 기반 Frame 구조(`COMMAND + Header + Payload + Control Frame`)를 사용, 실제 Payload 대비 Header 비중이 높음
 - 단순 "hello" 전송 시 
@@ -124,7 +124,7 @@ VUs | HTTP_req_failed | APILatency (avg)
 
 <br><br>
 
-### STOMP + Servlet 구조 한계 정리
+### 5) STOMP + Servlet 구조 한계 정리
 모니터링 결과 및 문제점 분석 결과 성능 저하의 원인은 Servlet 기반 동기 처리 모델과 DB Write 중심 트래픽이 결합된 구조적 한계에서 비롯된 것으로 판단했습니다. 특히,
 
 - Servlet 기반 Thread-per-Request 모델 특성상 STOMP 메시지 처리 과정에서 DB I/O, 트랜잭션 처리, 커넥션 확보 대기 등으로 인해 Worker Thread가 Blocking 상태에 오래 머무르면서 Thread Pool 고갈
