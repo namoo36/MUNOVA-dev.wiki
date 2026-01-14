@@ -45,10 +45,25 @@ WebSocket 단계별 내부 동작에 대한 정리 자료와 단계별 병목 �
 ## 3-1. TCP/Handshake 단계 병목 분석 및 커널/OS 튜닝
 ### 1) 문제 상황
 - burst 구간에서 WebSocket 연결 지연 급증, 일부 연결은 `STOMP CONNECTED` 이전 단계에서 실패
-- OS 레벨 에러(`No file descriptors available`)확인 <br>
-  → 애플리케이션 로직 진입 이전(TCP 3way handshake/`accept()` 구간)에서 병목이 발생했다고 판단
+- 서버 로그에서 OS 레벨 에러(`No file descriptors available`)가 확인되어, 애플리케이션 로직 진입 이전(`TCP 3-way handshake` / `accept()` 구간)에서 병목이 발생했을 가능성이 높다고 판단됨
 
   <img width="800" alt="NoFD" src="https://github.com/user-attachments/assets/80d1607a-8c2a-407d-8df5-1f98c9608f13" />
+
+<br>
+
+### 2) 원인 분석
+
+__① File Descriptor 부족__
+- `No file descriptors available` 에러는 OS가 새 소켓을 위한 FD를 할당하지 못할 때 발생하는 에러로, `accept()` 호출 시 신규 소켓에 대한 FD 할당에서 실패해 `WebSocket handshake` 단계에서 일부 연결이 처리되지 못했을 가능성이 있음
+- FD 수치(`ulimit -n`) 확인 필요
+
+__② accept queue(backlog) 포화__
+- 초기 연결 지연(`ws_connecting`)이 급증은 handshake 완료 속도가 `accept()` 처리 속도보다 빠를 경우 커널의 `accept queue`가 포화되면서 연결 요청이 지연되거나 일부 요청이 실패하면서 발생할 수 있음
+- 커널 큐 포화 여부는 `accept queue(net.core.somaxconn, acceptCount)` 값으로 확인
+
+__③ SYN backlog 부족__
+- SYN 단계에서 재전송 또는 `handshake` 지연이 발생하면 초기 연결 수립이 느려짐
+- 초기 burst 구간에서 handshake 지연 현상이 관찰된 것을 근거로, SYN backlog 부족도 영향을 미쳤을 가능성이 있음
 
 __병목 요약__
 
@@ -57,22 +72,6 @@ __병목 요약__
 FD 할당 | FD 부족으로 accept() 실패 | `ulimit -n`
 Handshake 완료 | accept queue 포화로 완료 지연 | `net.core.somaxconn`, `acceptCount`
 SYN 수신 | SYN backlog 부족으로 재전송/지연 | `tcp_max_syn_backlog`
-
-<br>
-
-### 2) 원인 분석
-
-__① File Descriptor 부족__
-- `No file descriptors available` 에러는 OS가 새 소켓을 위한 FD를 할당하지 못할 때 발생하는 에러로, `accept()` 호출 시 신규 소켓에 대한 FD 할당에서 실패해 `WebSocket handshake` 단계에서 일부 연결이 처리되지 못했을 가능성이 높다고 판단했습니다.
-- FD 수치(`ulimit -n`) 확인 필요
-
-__② accept queue(backlog) 포화__
-- 초기 연결 지연(`ws_connecting`)이 급격히 증가한 현상은 handshake 완료 속도가 `accept()` 처리 속도보다 빠를 경우 커널의 `accept queue`가 포화되면서 연결 요청이 지연되거나 일부 요청이 실패하면서 발생할 수 있습니다.
-- 커널 `accept queue(net.core.somaxconn, acceptCount)` 포화 값 확인
-
-__③ SYN backlog 부족__
-- SYN 단계에서 재전송 또는 `handshake` 지연이 발생하면 초기 연결 수립이 느려지며, 초기 burst 구간에서 handshake 지연 현상이 관찰된 것을 근거로, SYN backlog 부족도 영향을 미쳤을 가능성도 확인했습니다.
-
 
 <br>
 
@@ -85,14 +84,14 @@ __① File Descriptor 상향__
 
 __② accept queue(backlog) 확장__
 - `accept queue` 실제 크기 = `min(listen(backlog), net.core.somaxconn)`
-- `accept queue`는 일시적 지연 완충 해소를 위해 4,096으로 설정
+- `accept queue`는 일시적인 burst 구간에서 발생할 수 있는 연결 지연을 완충하기 위해 4,096으로 설정
 - 순간적인 burst 시 연결 지연 완충
 - `net.core.somaxconn = 4096`
 - `acceptCount = 4096` (listen backlog 값)
 
 __③ SYN backlog 튜닝__
 - `SYN backlog`가 `accept queue`보다 작으면 `SYN` 단계에서 먼저 병목이 발생하기 때문에 최소한 `accept queue`보다 크기가 커야 함
-- handshake 지연과 `SYN` 재전송 변동성의 완충을 고려했을 때 `somaxconn` 대비 2배 수준에서 가장 안정적인 결과 확인
+- handshake 지연과 `SYN` 재전송 변동성의 완충을 고려했을 때 `somaxconn` 대비 2배 수준으로 조정
 - `tcp_max_syn_backlog = 2 × 4096 = 8192`
 
 <img width="400" alt="os" src="https://github.com/user-attachments/assets/d8a0f906-c9fa-4cd1-a1b6-1b4c412b0889" />
@@ -120,7 +119,7 @@ __③ SYN backlog 튜닝__
 - __STOMP CONNECTED 기준 성공률 최대 약 3배 이상 개선__
 - __초기 연결 지연 시간 최대 79% 단축__
 
-<br><br>
+<br>
 
 __비교 요약__
 
@@ -131,11 +130,8 @@ VUs | 지표 | 개선 전 | 개선 후 | 변화
 15,000 | `succeeded` | 측정 불가 | 92.54% (13,882) | 신규 측정
 5,000 | `ws_connecting` (avg) | 11.42s | 2.39s | -79%
 10,000 | `ws_connecting` (avg) | 13.26s | 4.68s | -64.7%
-
-
-다만 10k~15k 구간에서는 HTTP upgrade까지의 지연이 여전히 수 초 단위로 발생하였으며, 큐(backlog)에서 병목이 발생했을 가능성이 높다고 판단했습니다.
-
 <br>
+
 
 #### ③ TCP backlog(somaxconn / tcp_max_syn_backlog) 튜닝 결과
 
@@ -150,16 +146,18 @@ __비교 요약__
 
 VUs | 지표 | backlog 튜닝 전 | backlog 튜닝 후 | 변화
 -- | -- | -- | -- | --
-5,000 | ws_connecting (avg) | 2.39s | 1.15s | -51.9%
-5,000 | ws_connect_time (avg) | 3.633s | 1.675s | -53.9%
-10,000 | succeeded | 96.72% | 99.18% | +2.46%p
-15,000 | succeeded | 92.54% | 96.27% | +3.73%p
-15,000 | ws_connecting (avg) | 10.76s | 7.44s | -30.9%
+5,000 | `ws_connecting` (avg) | 2.39s | 1.15s | -51.9%
+5,000 | `ws_connect_time` (avg) | 3.633s | 1.675s | -53.9%
+10,000 | `succeeded` | 96.72% | 99.18% | +2.46%p
+15,000 | `succeeded` | 92.54% | 96.27% | +3.73%p
+15,000 | `ws_connecting` (avg) | 10.76s | 7.44s | -30.9%
 
+<br>
 
-#### 결론
-> TCP handshake 및 accept 단계에서의 커널 큐 병목을 제거하고 목표 동접(15,000)에서도 대부분의 연결이 `CONNECTED`까지 도달할 수 있었습니다. 이후 병목은 커널이 아닌 애플리케이션 레벨(tomcat)로 이동하였습니다.
-
+#### ④ 결론
+- TCP handshake 및 `accept()` 단계에서 발생했던 커널/OS 레벨 병목은 `FD`, `accept queue`, `SYN backlog` 튜닝으로 제거했습니다.
+- 목표 동접(15,000)에서도 대부분 연결이 `CONNECTED`까지 정상적으로 도달하는 것을 확인했습니다.
+- 다만 10,000~15,000 VUs 구간에서는 HTTP Upgrade 지연이 여전히 수 초 단위로 발생하였는데, 이는 애플리케이션 레벨에서의 처리 지연일 가능성이 높다고 판단했습니다. 
 <br>
 
 ## 3-2. WebSocket 동시 연결 유지 한계 분석
@@ -168,39 +166,47 @@ VUs | 지표 | backlog 튜닝 전 | backlog 튜닝 후 | 변화
 - `session_duration`이 목표보다 짧게 측정됨
 - `succeeded`가 특정 수치(8,192)에서 정체되는 패턴 관측
 
+<br>
+
+### 2) 원인 분석
+- Tomcat 기본 설정 값인 `maxConnections=8192`가 동시 유지 가능한 연결 수 상한을 만들어 `succeeded` 지표 정체 발생
+- 성공한 연결만 통계에 포함되어 `ws_connect_time`이나 `session_duration`이 실제보다 짧게 측정되는 현상 발생
+
 __병목 요약__
 
 단계 | 병목 | 제어 지표
 -- | -- | --
 동시 연결 유지 | Tomcat이 동시에 유지 가능한 연결 상한에 도달 | `maxConnections`
+
 <br>
 
-### 2) 접근 및 설정
-__`maxConnections` 확장__
-- __가정__ 
-  - Tomcat 기본 설정인 `maxConnections=8192` 가 동시 유지 상한을 만들어 `succeeded` 정체 유발
-- __설정__
-  - 목표 동접자 수(15,000)를 고려해 20,000으로 설정
-  - `maxConnections=20000`
+### 3) 개선
+- 목표 동접자 수(15,000)를 고려하여 `maxConnections`를 20,000으로 조정
+- `maxConnections=20000`
 
 <img width="250" alt="maxconnectino" src="https://github.com/user-attachments/assets/7f1021ba-213a-4629-b0fe-6d520fb5ab4a" />
 
-<br><br>
+<br>
 
-### 3) 결과
-#### 개선 전
+### 4) 결과
+#### ① 개선 전
 
 <img width="600" alt="load 개선전" src="https://github.com/user-attachments/assets/12e17eca-1c12-47d0-9863-b96747cd395d" />
 
 - 10,000 VUs 이상에서 `succeeded`가 8,191 근처에서 정체
 - `session_duration`이 목표 hold 시간(90s)을 넘기지 못함
-- 일부 구간에서 `ws_connect_time`이 오히려 감소한 것처럼 보이나, 이는 성공한 연결만 통계에 포함되면서 `CONNECT` 성공한 소수만 측정되는 편향으로 인한 현상
+- 일부 구간에서 `ws_connect_time`이 오히려 감소한 것처럼 보이나, 이는 성공한 연결만 통계에 포함된 편향 때문
 - succeeded 정체 지점이 Tomcat 기본 `maxConnections=8192`와 정확히 일치
 
-#### `maxConnections` 튜닝 후 결과
+#### ② `maxConnections` 튜닝 후 결과
 
 <img width="600" alt="maxconnection" src="https://github.com/user-attachments/assets/0996cdf3-7c53-468e-8d91-4c2768a0e334" />
-<br><br>
+
+- 10,000~15,000 VUs에서도 모든 연결이 성공적으로 `CONNECTED` 상태에 도달 
+- `session_duration`이 목표 hold 시간(90s)을 충족하여, WebSocket 세션 유지 상한 문제가 해소됨
+- 18,000 VUs 구간에서 연결 성공률이 90.81%로 하락하며, 리소스 한계 구간 진입 확인
+
+<br>
 
 __비교 요약__
 
@@ -212,13 +218,12 @@ VUs | 지표 | 개선 전 | 개선 후 | 변화
 15,000 | session_duration | 56.29s | 1m30s | 목표 달성
 18,000 | succeeded | 측정 불가 | 90.81% (16,347) | 한계 구간 진입
 
-__해석__
-- __10,000~15,000 VUs에서도 모든 연결이 성공적으로 `CONNECTED` 상태에 도달__
-- __`session_duration`이 목표 hold 시간(90s)을 충족하여, WebSocket 세션 유지 상한 문제가 해소됨__
-- __18,000 VUs 구간에서 연결 성공률이 90.81%로 하락하며, 리소스 한계 구간 진입 확인__
 
-#### 결론
-> WebSocket 대규모 동시 접속에서 연결 실패는 단일 문제가 아닌, FD → TCP backlog → 애플리케이션 동시 연결 상한으로 이어지는 단계 별 병목의 연쇄로 인한 현상으로, 각 단계별 순차 개선을 통해 15,000 동시 접속 유지가 가능하도록 개선하였습니다.
+
+#### ③ 결론
+- WebSocket 대규모 동시 접속에서 발생하는 연결 실패는 `FD` → `TCP backlog` → `Tomcat` 동시 연결 상한으로 이어지는 단계별 병목으로 발행한 것을 확인했습니다.
+- 각 단계별 개선(`FD` 상향 → `TCP backlog` 확장 → `maxConnections` 확장)으로 목표 동접 15,000 VUs에서도 모든 연결이 성공적으로 `CONNECTED` 상태에 도달하고, `session_duration`도 목표 hold 시간(90s)을 충족함을 확인했습니다.
+- 18,000 VUs 이상 구간에서는 애플리케이션/인프라 리소스 한계로 연결 성공률이 90.81%로 감소해, 추가 확장을 위해서는 Tomcat 및 서버 리소스 증설이 필요하다고 판단했습니다.
 
 <br>
 
