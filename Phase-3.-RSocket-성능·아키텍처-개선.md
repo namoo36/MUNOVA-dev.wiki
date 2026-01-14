@@ -175,7 +175,7 @@ public Mono<Void> sendMessage(ChatMessage msg) {
 
 ### 6) 결과 
 
-#### 개선 전
+#### ① 개선 전
 
 <img width="700" alt="STOMP delivery" src="https://github.com/user-attachments/assets/7dc3a4a0-474e-4f60-a669-b200980d5d63" />
 
@@ -183,7 +183,7 @@ public Mono<Void> sendMessage(ChatMessage msg) {
 - __Message 지연(Latency)__ : 2,000 VUs 이상에서 최대 7,697ms까지 증가
 - __HTTP/API 처리__ : Thread Pool 고갈로 2,000 VUs 이상부터 요청 실패율 급증
 
-#### 개선 후
+#### ② 개선 후
 
 <img width="700" alt="MongoDB" src="https://github.com/user-attachments/assets/f73716eb-7ab6-4589-a862-e411fb9bdbbe" />
 
@@ -191,9 +191,6 @@ public Mono<Void> sendMessage(ChatMessage msg) {
 - __Message 지연(Latency)__ : 대부분 수십~수백 ms 수준, 3,000 VUs 구간 최대 1.13초
 - __HTTP/API 처리__ : Non-Blocking 구조로 Thread Pool 고갈 없음, 안정적
 
-#### 해석
-- 저장/전송 로직 분리 + MongoDB 도입으로 EventLoop 차단 제거 → 메시지 처리 안정화
-- 순간 버스트가 발생해도 Sink Buffer와 Backpressure 조정으로 안정적 전송
 
 #### 비교 요약 
 
@@ -203,5 +200,12 @@ Message 전송률 | 2,000 VUs 이상에서 약 50%, 3,000 VUs 약 67% | 대부�
 Message 지연 (Latency) | 2,000 VUs 이상에서 최대 7,697ms | 대부분 수십~수백 ms, 3,000 VUs 최대 1.13초 | 저장/전송 분리로 flush 지연 최소화, 순간 버스트 시 일부 지연 발생
 HTTP/API 처리 | Thread Pool 고갈로 2,000 VUs 이상 실패율 급증 | Non-Blocking 처리로 안정적 | Non-Blocking WebFlux + Netty 구조 적용으로 안정적 처리
 
+<br>
 
+#### ③ 결론
+- `MongoDB` 기반 비동기 저장과 메시지 전송 분리, Backpressure 튜닝으로 `EventLoop` 차단 문제와 메시지 flush 지연으로 발생하던 연결 종료(`closeOutboundBufferForShutdown`) 및 메시지 전송 실패를 성공적으로 제거했습니다.
+- 메시지 전송률은 97~98%로 안정화되고, Latency도 대부분 수십~수백 ms 수준으로 감소했습니다.
+
+<br>
+## 3-2.
 
