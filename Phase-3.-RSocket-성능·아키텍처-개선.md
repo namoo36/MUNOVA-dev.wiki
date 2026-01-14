@@ -35,37 +35,152 @@ End-to-End 처리 | E2E_count | End-to-End 성공 건수 / 총 요청 건수
 
 ### 1) 문제 상황
 - 메시지 전송 실패율 및 지연률 급증
-- `closeOutboundBufferForShutdown` 에러 발생
+- 서버 로그에서 `closeOutboundBufferForShutdown` 오류 확인
+
   <img width="800" alt="image (4)" src="https://github.com/user-attachments/assets/9c744e02-4793-4ed5-8989-bf22be9c7aca" />
 
-- `keepalive` 지연 발생 → 일부 TCP 연결 종료
+- `keepalive` 지연 발생 → 일부 TCP 연결이 정상적으로 유지되지 못하고 종료됨
+ 
   <img width="800" alt="image (5)" src="https://github.com/user-attachments/assets/ad0dcc36-86db-46ec-a3e1-2d83835d469b" />
 
+<br>
 
-### 2) 접근
-#### Backpressure 조정
-- __접근__
-  - 서버가 클라이언트가 처리할 수 있는 속도보다 메시지를 빨리 발행하면서 `Backpressure`가 제대로 작동하지 못하게 된 것으로 판단
-  - 그 결과 `Outbound buffer` 포화로 메시지 `flush` 지연이 발생하면서 `Keepalive` 전송 지연 발생 → Netty에 의한 `closeOutboundBufferForShutdown` 호출로 TCP 연결 종료 발생
-  - 이를 근거로 `Backpressure`를 조정, 서버가 클라이언트 처리 속도 범위 내에서만 메시지를 발행하도록 설계
+### 2) 원인 분석 ① : EventLoop에서 병목 발생
 
-- __설정__
+`Netty`는 단일 Thread 기반 `EventLoop` 모델을 사용하기 때문에, 여기서 병목이 발생하면 채팅방 생성 및 메시지 전송 전체 흐름이 모두 영향을 크게 받습니다. 기존 구조의 경우,
+
+```
+메시지 수신
+ → DB(R2DBC) 저장
+ → 저장 완료 결과로 후속 처리
+```
+
+와 같이 메시지 전송 파이프라인이 DB Write 작업에 밀접하게 묶인 구조였습니다. 이 경우 DB Write 지연 또는 Connection Pool 대기, I/O 스케줄링 지연 등이 발생하면 해당 지연이 누적되면서 메시지 처리 흐름으로 전파되고, 결과적으로 `EventLoop` 처리 지연 및 메시지 전송 지연을 유발할 수 있습니다. 
+
+부하 환경에서 이러한 지연 누적으로 인해 연결 유지 실패 및 메시지 전송 실패와 같은 현상으로 이어졌을 가능성이 높다고 판단했습니다.
+
+<br>
+
+### 3) 원인 분석 ② : 서버가 데이터를 제때 `flush`하지 못한 경우
+
+`Netty`는 `ChannelOutboundBuffer`의 `pending bytes(totalPendingSize)`를 기준으로 `High` / `Low Watermark` 기반 히스테리시스 방식으로 `Backpressure`를 제어합니다.
+
+- __버퍼가 증가할 때__
+  - `HighWaterMark`를 초과하면 `setUnwritable()` 호출(쓰기 제한), `Backpressure` ON
+  - 128KB 이하인 동안은 상태를 바꾸지 않음
+  <br>
+  <img width="600" alt="increment" src="https://github.com/user-attachments/assets/671e17fe-1f69-476a-b309-e31d5a28db37" />
+
+- __버퍼가 감소할 때__
+  - `LowWaterMark` 미만으로 내려가면 `setWritable()` 호출(쓰기 재개), `Backpressure` OFF
+  - 64KB 이상 구간에서는 상태를 바꾸지 않음
+  <br>
+  <img width="600" alt="decrement" src="https://github.com/user-attachments/assets/cbf50dd5-d65c-4a03-aead-b22bfa58e799" />
+
+위의 구조를 바탕으로 `Netty`는 `Backpressure`의 OFF/ON를 자주 바꾸지 않고, 일정 구간을 유지하면서 안정적으로 제어하는 구조를 가집니다.
 
 
+만약 부하 환경에서 짧은 시간 동안 메시지가 집중적으로 누적되면 `OutboundBuffer` 증가로 인해 `flush` 타이밍이 뒤로 밀릴 수 있습니다. `Netty`는`Channel` 별로` OutboundBuffer`를 유지하므로, 특정 연결에서 `flush` 지연이 누적될 경우 `keepalive` 전송까지 늦춰질 수 있으며, 이 과정에서 `closeOutboundBufferForShutdown` 로그와 함께 해당 TCP 연결이 종료될 가능성이 있습니다.
+
+특히 다수 사용자가 동시에 메시지를 송수신하는 부하 환경에서는 이러한 `flush` 지연이 여러 연결에 걸쳐 동시 발생할 수 있으며, 그 결과 메시지 전송 실패율 증가 및 일부 연결 종료로 나타났다고 판단했습니다.
+
+<br>
 
 
+### 4) 개선 ① : MongoDB 도입과 메시지 저장/전송 분리
 
-#### Reactive 저장소 도입(MongoDB)
-- __접근__
+- __저장과 전송 로직을 분리__
+  - 메시지 저장은 `EventLoop` 차단 없이 비동기 처리
+  - 메시지 전송은 즉시 `Sinks`를 통해 브로드캐스트
 
-- __설정__
+- __`MongoDB(NoSQL)` 도입__
+  - 메시지 크기가 작고, 높은 빈도로 발생하는 채팅 메시지 처리에 적합
+  - `MongoDB`는 문서 기반 저장소라서 `SQL` 기반의 `R2DBC`에 비해 트랜잭션 부담이 거의 없고 오버헤드가 적음
+  - `Reactive` 드라이버를 지원하여 `EventLoop` 차단 없이 비동기 저장 가능
 
+__이전 구조 (R2DBC 기반, 저장 완료 후 전송)__
 
-### 3) 결과 
+```java
+public Mono<Void> sendMessage(ChatMessage msg) {
+    return messageRepository.save(
+                    MessageEntity.create(msg.getContent(), msg.getType(), msg.getChatId(), msg.getSenderId(), msg.getCreatedAt())
+            )
+            .flatMap(savedMessage -> {    // 저장된 메시지를 받아서 처리하는 구조
+                Sinks.Many<ChatMessage> sink = sessionManager.getOrCreateSink(msg.getChatId());
+                
+                ChatMessage chatMessage = new ChatMessage(
+                        msg.getType(),
+                        msg.getChatId(),
+                        msg.getSenderId(),
+                        msg.getContent(),
+                        System.currentTimeMillis(),
+                        LocalDateTime.now()
+                ); 
+                sink.tryEmitNext(chatMessage);
+                return Mono.empty();
+            });
+}
+```
+<br>
+
+__개선 구조 (MongoDB 기반, 저장/전송 분리)__
+
+```java
+public Mono<Void> sendMessage(ChatMessage msg) {
+    // 1) DB 저장 → EventLoop 차단 없이 비동기 처리
+    messageMongoRepository.save(
+                    Message.createMessage(
+                            msg.getContent(),
+                            msg.getType(),
+                            msg.getChatId(),
+                            msg.getSenderId(),
+                            msg.getCreatedAt()
+                    )
+            )
+            .subscribe(); // 저장 완료를 기다리지 않고 즉시 전송
+
+    // 2) 채팅방 SINK로 메시지 전송
+    Sinks.Many<ChatMessage> sink = sessionManager.getOrCreateSink(msg.getChatId());
+    ChatMessage chatMessage = new ChatMessage(
+            msg.getType(),
+            msg.getChatId(),
+            msg.getSenderId(),
+            msg.getContent(),
+            System.currentTimeMillis(),
+            LocalDateTime.now()
+    );
+
+    sink.tryEmitNext(chatMessage);
+    return Mono.empty();
+}
+
+```
+
+<br>
+
+### 5) 개선 ② : Backpressure 튜닝
+
+- __`WriteBufferWaterMark` 기본 값__ 
+  - `LowWaterMark = 32KB`, `HighWaterMark = 64KB`
+  - 매우 보수적으로 설정되어 있어, 64KB를 초과하면 바로 Backpressure가 걸리고, 32KB 이하로 줄어들기 전까지 상태가 유지됨
+  <br>
+  <img width="400" alt="WriteBufferWaterMark" src="https://github.com/user-attachments/assets/d27a0adf-f205-4873-9604-c300560c31ff" />
+
+- __조정__
+  - 채팅 메시지의 크기는 수백 바이트~수 KB 수준
+  - 순간적인 메시지 버스트를 흡수하고, 불필요한 writable/unwritable 상태 전환을 줄이기 위해 완충 구간을 늘림
+  - `LowWaterMark` : 32KB → 64KB
+  - `HighWaterMark` : 64KB → 128KB
+  <br>
+  <img width="400" alt="WriteBufferWaterMark" src="https://github.com/user-attachments/assets/5cad35d9-4569-4029-90cc-ef30024f52ca" />
+
+<br>
+
+### 6) 결과 
 
 #### 개선 전
 
-<img width="600" alt="STOMP delivery" src="https://github.com/user-attachments/assets/7dc3a4a0-474e-4f60-a669-b200980d5d63" />
+<img width="400" alt="STOMP delivery" src="https://github.com/user-attachments/assets/7dc3a4a0-474e-4f60-a669-b200980d5d63" />
 
 #### 개선 후
 
