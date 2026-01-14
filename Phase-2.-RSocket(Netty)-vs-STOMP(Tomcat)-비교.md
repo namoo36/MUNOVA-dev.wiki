@@ -23,7 +23,7 @@
 
 
 ### 측정 지표
-#### STOMP + Servlet 지표
+#### 1) STOMP + Servlet 지표
 
 단계 | 지표 | 의미
 -- | -- | --
@@ -36,7 +36,7 @@ DB 처리 | `db_commit_time` | 메시지 insert 완료까지 시간
 안정성 | `session_duration` | 세션 유지 지속 시간
 오류 | `failed` | timeout · dropped · server error 비율
 
-#### RSocket + WebFlux + Netty 지표
+#### 2) RSocket + WebFlux + Netty 지표
 
 단계 | 지표 | 의미
 -- | -- | --
