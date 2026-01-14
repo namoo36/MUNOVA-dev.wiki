@@ -34,16 +34,19 @@ End-to-End 처리 | E2E_count | End-to-End 성공 건수 / 총 요청 건수
 ## 3-1. Backpressure 적용과 MongoDB 기반 Reactive 저장소 도입
 
 ### 1) 문제 상황
-- 메시지 전송 실패율 및 지연률 급증
+__① 메시지 전송 실패율 및 지연률 급증__
+- 2,000 VUs 이상 구간에서 메시지 전송 성공률 급격히 감소
+- 일부 메시지 유실 발생
+
+__② `closeOutboundBufferForShutdown` 오류 확인__
 - 서버 로그에서 `closeOutboundBufferForShutdown` 오류 확인
-
-  <img width="800" alt="image (4)" src="https://github.com/user-attachments/assets/9c744e02-4793-4ed5-8989-bf22be9c7aca" />
-
 - `keepalive` 지연 발생 → 일부 TCP 연결이 정상적으로 유지되지 못하고 종료됨
- 
-  <img width="800" alt="image (5)" src="https://github.com/user-attachments/assets/ad0dcc36-86db-46ec-a3e1-2d83835d469b" />
 
-<br>
+<img width="800" alt="image (4)" src="https://github.com/user-attachments/assets/9c744e02-4793-4ed5-8989-bf22be9c7aca" />
+
+<img width="800" alt="image (5)" src="https://github.com/user-attachments/assets/ad0dcc36-86db-46ec-a3e1-2d83835d469b" />
+
+<br><br>
 
 ### 2) 원인 분석 ① : EventLoop에서 병목 발생
 
@@ -177,7 +180,7 @@ public Mono<Void> sendMessage(ChatMessage msg) {
 
 #### ① 개선 전
 
-<img width="700" alt="STOMP delivery" src="https://github.com/user-attachments/assets/7dc3a4a0-474e-4f60-a669-b200980d5d63" />
+<img width="700" alt="R2DBC" src="https://github.com/user-attachments/assets/7cb5ada1-8af8-4ed2-a543-eb9fad422905" />
 
 - __Message 전송률__ : 2,000 VUs 이상에서 절반 수준만 성공, 일부 메시지 유실 발생
 - __Message 지연(Latency)__ : 2,000 VUs 이상에서 최대 7,697ms까지 증가
@@ -204,8 +207,164 @@ HTTP/API 처리 | Thread Pool 고갈로 2,000 VUs 이상 실패율 급증 | Non-
 
 #### ③ 결론
 - `MongoDB` 기반 비동기 저장과 메시지 전송 분리, Backpressure 튜닝으로 `EventLoop` 차단 문제와 메시지 flush 지연으로 발생하던 연결 종료(`closeOutboundBufferForShutdown`) 및 메시지 전송 실패를 성공적으로 제거했습니다.
-- 메시지 전송률은 97~98%로 안정화되고, Latency도 대부분 수십~수백 ms 수준으로 감소했습니다.
+- 메시지 전송률은 97 ~ 98%로 안정화되고, Latency도 대부분 감소했습니다.
 
 <br>
-## 3-2.
+
+## 3-2. EC2 환경 + 외부 메시지 브로커 기반 확장 구조
+
+### 1) 문제 상황 
+제한된 자원 내에서 사양이 낮은 EC2 서버(4core, 8GB RAM)에서 인메모리 브로커 기반 단일 서버로 배포하고 테스트한 결과, 고부하 및 분산 환경에서 성능과 확장성에 심각한 한계가 나타났습니다. 주요 문제는 다음과 같습니다. 
+
+__① E2E startup 지연 폭발__
+- 1,000~2,000 VUs 구간에서는 안정적이었으나, 3,000 VUs 구간에서는 22초 이상으로 급격히 증가
+- 초기 메시지 전송과 채팅방 생성 과정에서 `End-to-End` 처리 지연 발생
+
+__② Message latency 증가 및 메시지 유실__
+- 3,000 VUs 구간에서 발행 메시지의 약 20% 메시지 유실
+- CPU와 RAM 제한으로 인해 메시지 flush 지연이 발생하고, 일부 TCP 연결 종료
+
+__③ 스케일 아웃 환경 한계__
+- 단일 서버에서는 연결된 클라이언트에 메시지가 정상 전달되지만, 2대 이상의 서버로 확장 시 다른 서버에 연결된 클라이언트에게 메시지가 전달되지 않음
+- 분산 환경에서 메시지 동기화가 불가능
+
+<br>
+
+### 2) 원인 분석 ① : 인메모리 구조와 제한된 RAM/CPU
+
+인메모리 브로커의 경우 수신한 메시지를 서버 메모리에 쌓아 브로드캐스트하며, 이 과정에서 모든 메시지는 `Sinks` 버퍼와 `EventLoop`를 거쳐 처리됩니다. 
+
+```
+클라이언트 메시지 수신
+  → 서버 메모리(Sinks)에 임시 저장
+    → EventLoop 처리 → 연결된 클라이언트에게 브로드캐스트
+      → TCP 전송 → 클라이언트 수신
+```
+
+제한된 `CPU`와 `RAM` 환경에서 순간적으로 메시지 전송량이 늘어나면, `Sinks` 버퍼에 메시지가 빠르게 쌓이고 `EventLoop`가 이를 처리하는 과정이 지연이 발생할 수 있습니다. 결과적으로 메시지 전송(`flush`)이 늦어지면서 `Latency` 증가하고, `Keepalive` 지연으로 인한 일부 TCP 연결 종료가 발생할 수 있습니다.
+
+<br>
+
+### 3) 원인 분석 ② : 스케일아웃 환경 문제
+
+각 클라이언트는 최초 연결 시 특정 서버에 `TCP/WebSocket` 연결을 맺으며 서버는 연결 정보를 자신의 메모리(`Sinks`, `SessionManager` 등)에 저장하므로, 연결 정보는 로컬 서버에만 존재합니다.
+
+이 경우 서버를 2대 이상으로 확장하게 되면 한 서버에 연결된 클라이언트는 다른 서버에서 발생한 메시지를 받을 수 없습니다. 인메모리 브로커 구조에서는 서버 간 메시지를 전달하는 채널이 없기 때문에, 분산 환경에서 메시지 동기화가 불가능하며 일부 클라이언트에게 메시지가 전달되지 않는 문제가 발생합니다.
+
+<img width="400" alt="munova (3)" src="https://github.com/user-attachments/assets/83c3d945-330a-4081-956f-a9ebd7d01243" />
+
+<br><br>
+
+### 4) 개선 : 외부 메시지 브로커 기반 분산 구조
+
+#### ① Reactive RabbitMQ 선택
+단일 서버 인메모리 브로커의 한계를 극복하기 위해 외부 메시지 브로커를 도입했습니다. 그 중 `Reactive RabbitMQ`를 선택한 이유는 다음과 같습니다.
+- __Non-Blocking & Reactive 지원__ : `Netty` 기반 `EventLoop`를 차단하지 않고 메시지를 비동기적으로 전송할 수 있음
+- __Fanout Exchange 지원__ : 하나의 메시지를 모든 서버로 브로드캐스트 가능
+- __메시지 영속성 및 분산 안정성 확보__ : Redis Pub/Sub과 달리 메시지 영속성을 제공하여 서버 재시작이나 네트워크 지연에도 메시지 유실 최소화
+ 
+<br>
+
+#### ② 구조 설계
+
+분산 환경에서 메시지 전달 구조 설계 시 두 가지 방식을 고민했습니다.
+
+- __1. 세션 매니저 기반 라우팅__
+  - 메시지가 어느 서버로 전달될지 미리 세션 매니저에서 결정 후 브로커에 전송
+  - __장점__ : 서버별 불필요한 메시지 수신 방지
+  - __단점__ : 서버 간 세션 동기화 필요, 구현 복잡도 증가, 세션 확인 과정에서 Blocking 발생 가능
+
+- __2. 브로드캐스트 기반 Fanout__
+  - 메시지를 브로커로 바로 퍼블리시 → 브로커가 모든 서버에 전달
+  - 각 서버에서 해당 메시지를 받을 클라이언트가 연결되어 있으면 처리, 아니면 무시
+  - __장점__ : 구현 단순, 서버 확장 시 메시지 손실 최소화
+  - __단점__ : 모든 서버로 메시지 전송되므로 브로커 부하 증가 가능
+
+본 서비스는 단순함과 확장성을 위해 2번 방식을 채택했으며, 브로커가 모든 서버로 메시지를 전달하므로 서버 추가 시에도 별도 로직 없이 즉시 메시지 수신이 가능해 확장성과 유지보수가 용이합니다.
+
+<br>
+
+#### ③ ProducerService 구현(메시지 발행)
+
+클라이언트가 전송한 채팅 메시지는 서버에서 메시지 발행과 저장 로직으로 분리되어 처리됩니다. 이를 통해 `EventLoop` 차단 없이, 확장 가능한 비동기 구조를 구현했습니다.
+
+- __메시지 발행 (ProducerService)__
+  - `RabbitMQProducerService`를 통해 클라이언트가 전송한 채팅 메시지를 `Fanout Exchange`로 `RabbitMQ`에 비동기 발행
+  - JSON 직렬화 과정에서 발생할 수 있는 블로킹 호출을 `Mono.fromCallable()`로 별도 스레드에서 처리하여 `Netty EventLoop` 차단 방지
+
+```java
+public Mono<Void> sendMessage(ChatMessage chatMessage) {
+    return Mono.fromCallable(() -> objectMapper.writeValueAsBytes(chatMessage)) // 블로킹 직렬화
+               .map(bytes -> new OutboundMessage(exchangeName, "", bytes))
+               .as(rabbitSender::send)
+               .doOnError(e -> log.error("❌ MQ publish failed", e))
+               .then();
+}
+```
+
+- __메시지 저장 (MongoDB)__
+  - 메시지는 발행과 독립적으로 `MongoDB`에 비동기 저장, EventLoop 차단 없이 처리 가능
+
+```java
+public class RSocketChatService {
+    ...
+    /// 채팅방 SINK로 메시지 전송
+    public Mono<Void> sendMessage(ChatMessage msg) {
+
+        // 1) MQ 브로드캐스트 → 별도 쓰레드에서 실행 (절대 EventLoop 차단 X)
+        producerService.sendMessage(msg)
+                .subscribe();
+        // 2) 메시지 저장 → EventLoop 차단 없이 비동기 처리
+        messageMongoRepository.save(
+                        Message.createMessage(msg.getContent(), msg.getType(), msg.getChatId(), msg.getSenderId(), msg.getCreatedAt())
+                )
+                .subscribe();
+        return Mono.empty();
+    }
+}
+```
+
+<br>
+
+#### ④ ConsumerService 구현(메시지 구독)
+
+서버는 `RabbitMQ`를 통해 브로커가 전달한 모든 메시지를 구독하고, 본 서버에 해당 채팅방이 존재하는 경우에만 클라이언트에게 브로드캐스트합니다.
+- __메시지 구독 (ConsumerService)__
+  - `RabbitMQConsumerService`를 통해 `Fanout Exchange`에서 발행된 메시지를 구독
+  - 메시지가 도착하면 `Flux`를 통해 이벤트 전달 → `RoomSessionManager`로 브로드캐스트
+  - 메시지는 `JSON` 역직렬화 후 브로드캐스트, `subscribe()`로 무한 수신 유지
+
+```java
+@PostConstruct
+public void receiveMessage() {
+    // Fanout Exchange를 통해 브로커가 모든 서버로 전달한 메시지 구독
+    receiver.consumeAutoAck(queueName)   // 본인 서버 큐
+            .map(delivery -> deserialize(delivery.getBody())) // JSON 역직렬화
+            .doOnNext(msg -> roomSessionManager.broadcast(msg)) // 해당 채팅방 클라이언트에게 브로드캐스트
+            .doOnError(e -> log.error("MQ Consume Error", e))
+            .subscribe(); // 구독 유지 → 지속적으로 메시지 수신
+}
+
+private ChatMessage deserialize(byte[] body) {
+    try {
+        return objectMapper.readValue(body, ChatMessage.class);
+    } catch (Exception e) {
+        throw new RuntimeException(e);
+    }
+}
+```
+<br>
+
+`Receiver.consumeAutoAck()`를 사용하면 내부적으로 이벤트 기반 `Flux` 스트림을 생성(`Flux.create()`)해 메시지를 계속 수신하며, 개발자는 반복문 없이 `subscribe`만 호출하면 됩니다.
+
+```java
+   public Flux<AcknowledgableDelivery> consumeManualAck(final String queue, ConsumeOptions options) {
+        // TODO track flux so it can be disposed when the sender is closed?
+        // could be also developer responsibility
+        return Flux.create(emitter -> connectionMono.map(CHANNEL_CREATION_FUNCTION).subscribe(channel -> {...}, emitter::error), options.getOverflowStrategy());
+   }
+```
+
+
+
 
