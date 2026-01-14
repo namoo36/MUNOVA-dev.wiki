@@ -365,6 +365,14 @@ private ChatMessage deserialize(byte[] body) {
    }
 ```
 
+<br>
 
+### 5) 결과
+
+#### ① 인메모리 단일 서버
+
+- VUs 2,000 이상에서 `Message latency` 급증 및 메시지 일부 유실 발생
+- `E2E STARTUP` 시간 3,000 VUs에서 급격히 늘어남 → 서버 자원 고갈 및 `EventLoop` 병목 가능성 확인
+- Message 전송/수신 과정에서 일부 메시지 손실 확인 가능
 
 
