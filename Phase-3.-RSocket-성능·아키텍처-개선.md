@@ -47,7 +47,7 @@ End-to-End 처리 | E2E_count | End-to-End 성공 건수 / 총 요청 건수
 
 ### 2) 원인 분석 ① : EventLoop에서 병목 발생
 
-`Netty`는 단일 Thread 기반 `EventLoop` 모델을 사용하기 때문에, 여기서 병목이 발생하면 채팅방 생성 및 메시지 전송 전체 흐름이 모두 영향을 크게 받습니다. 기존 구조의 경우,
+`Netty`는 단일 Thread 기반 `EventLoop` 모델을 사용하기 때문에, 여기서 병목이 발생하면 채팅방 생성 및 메시지 전송 전체 흐름이 모두 영향을 크게 받습니다. 기존 구조의 경우, 아래와 같이 메시지 전송 파이프라인이 DB Write 작업에 밀접하게 묶인 구조였습니다.
 
 ```
 메시지 수신
@@ -55,7 +55,7 @@ End-to-End 처리 | E2E_count | End-to-End 성공 건수 / 총 요청 건수
  → 저장 완료 결과로 후속 처리
 ```
 
-와 같이 메시지 전송 파이프라인이 DB Write 작업에 밀접하게 묶인 구조였습니다. 이 경우 DB Write 지연 또는 Connection Pool 대기, I/O 스케줄링 지연 등이 발생하면 해당 지연이 누적되면서 메시지 처리 흐름으로 전파되고, 결과적으로 `EventLoop` 처리 지연 및 메시지 전송 지연을 유발할 수 있습니다. 
+이 경우 DB Write 지연 또는 Connection Pool 대기, I/O 스케줄링 지연 등이 발생하면 해당 지연이 누적되면서 메시지 처리 흐름으로 전파되고, 결과적으로 `EventLoop` 처리 지연 및 메시지 전송 지연을 유발할 수 있습니다. 
 
 부하 환경에서 이러한 지연 누적으로 인해 연결 유지 실패 및 메시지 전송 실패와 같은 현상으로 이어졌을 가능성이 높다고 판단했습니다.
 
@@ -67,22 +67,19 @@ End-to-End 처리 | E2E_count | End-to-End 성공 건수 / 총 요청 건수
 
 - __버퍼가 증가할 때__
   - `HighWaterMark`를 초과하면 `setUnwritable()` 호출(쓰기 제한), `Backpressure` ON
-  - 128KB 이하인 동안은 상태를 바꾸지 않음
+  - 128KB 이하인 동안은 상태 변경 없음
   <br>
   <img width="600" alt="increment" src="https://github.com/user-attachments/assets/671e17fe-1f69-476a-b309-e31d5a28db37" />
 
 - __버퍼가 감소할 때__
   - `LowWaterMark` 미만으로 내려가면 `setWritable()` 호출(쓰기 재개), `Backpressure` OFF
-  - 64KB 이상 구간에서는 상태를 바꾸지 않음
+  - 64KB 이상 구간에서는 상태 변경 없음 
   <br>
   <img width="600" alt="decrement" src="https://github.com/user-attachments/assets/cbf50dd5-d65c-4a03-aead-b22bfa58e799" />
 
 위의 구조를 바탕으로 `Netty`는 `Backpressure`의 OFF/ON를 자주 바꾸지 않고, 일정 구간을 유지하면서 안정적으로 제어하는 구조를 가집니다.
 
-
-만약 부하 환경에서 짧은 시간 동안 메시지가 집중적으로 누적되면 `OutboundBuffer` 증가로 인해 `flush` 타이밍이 뒤로 밀릴 수 있습니다. `Netty`는`Channel` 별로` OutboundBuffer`를 유지하므로, 특정 연결에서 `flush` 지연이 누적될 경우 `keepalive` 전송까지 늦춰질 수 있으며, 이 과정에서 `closeOutboundBufferForShutdown` 로그와 함께 해당 TCP 연결이 종료될 가능성이 있습니다.
-
-특히 다수 사용자가 동시에 메시지를 송수신하는 부하 환경에서는 이러한 `flush` 지연이 여러 연결에 걸쳐 동시 발생할 수 있으며, 그 결과 메시지 전송 실패율 증가 및 일부 연결 종료로 나타났다고 판단했습니다.
+부하 환경에서 짧은 시간 동안 메시지가 집중되면 `OutboundBuffer` 증가로 인해 `flush` 타이밍이 뒤로 밀릴 수 있습니다. 이로 인해 `Channel` 별`OutboundBuffer` 증가로 `flush` 지연이 누적될 경우 `keepalive` 전송 지연으로 `closeOutboundBufferForShutdown` 로그와 함께 해당 TCP 연결이 종료될 가능성이 있습니다.
 
 <br>
 
@@ -164,15 +161,15 @@ public Mono<Void> sendMessage(ChatMessage msg) {
   - `LowWaterMark = 32KB`, `HighWaterMark = 64KB`
   - 매우 보수적으로 설정되어 있어, 64KB를 초과하면 바로 Backpressure가 걸리고, 32KB 이하로 줄어들기 전까지 상태가 유지됨
   <br>
-  <img width="400" alt="WriteBufferWaterMark" src="https://github.com/user-attachments/assets/d27a0adf-f205-4873-9604-c300560c31ff" />
+  <img width="400" alt="WriteBufferWaterMark" src="https://github.com/user-attachments/assets/5cad35d9-4569-4029-90cc-ef30024f52ca" />
 
 - __조정__
   - 채팅 메시지의 크기는 수백 바이트~수 KB 수준
-  - 순간적인 메시지 버스트를 흡수하고, 불필요한 writable/unwritable 상태 전환을 줄이기 위해 완충 구간을 늘림
+  - 순간적인 메시지 버스트를 흡수하고, 불필요한 `writable`/`unwritable` 상태 전환을 줄이기 위해 완충 구간을 늘림
   - `LowWaterMark` : 32KB → 64KB
   - `HighWaterMark` : 64KB → 128KB
   <br>
-  <img width="400" alt="WriteBufferWaterMark" src="https://github.com/user-attachments/assets/5cad35d9-4569-4029-90cc-ef30024f52ca" />
+  <img width="600" alt="WriteBuffer" src="https://github.com/user-attachments/assets/e58a88ee-faf4-49ea-b2b8-594c9ee1bca4" />
 
 <br>
 
@@ -180,8 +177,31 @@ public Mono<Void> sendMessage(ChatMessage msg) {
 
 #### 개선 전
 
-<img width="400" alt="STOMP delivery" src="https://github.com/user-attachments/assets/7dc3a4a0-474e-4f60-a669-b200980d5d63" />
+<img width="700" alt="STOMP delivery" src="https://github.com/user-attachments/assets/7dc3a4a0-474e-4f60-a669-b200980d5d63" />
+
+- __Message 전송률__ : 2,000 VUs 이상에서 절반 수준만 성공, 일부 메시지 유실 발생
+- __Message 지연(Latency)__ : 2,000 VUs 이상에서 최대 7,697ms까지 증가
+- __HTTP/API 처리__ : Thread Pool 고갈로 2,000 VUs 이상부터 요청 실패율 급증
 
 #### 개선 후
+
+<img width="700" alt="MongoDB" src="https://github.com/user-attachments/assets/f73716eb-7ab6-4589-a862-e411fb9bdbbe" />
+
+- __Message 전송률__ : 대부분 97~98% 수준으로 안정적
+- __Message 지연(Latency)__ : 대부분 수십~수백 ms 수준, 3,000 VUs 구간 최대 1.13초
+- __HTTP/API 처리__ : Non-Blocking 구조로 Thread Pool 고갈 없음, 안정적
+
+#### 해석
+- 저장/전송 로직 분리 + MongoDB 도입으로 EventLoop 차단 제거 → 메시지 처리 안정화
+- 순간 버스트가 발생해도 Sink Buffer와 Backpressure 조정으로 안정적 전송
+
+#### 비교 요약 
+
+항목 | 개선 전 | 개선 후 | 해석
+-- | -- | -- | --
+Message 전송률 | 2,000 VUs 이상에서 약 50%, 3,000 VUs 약 67% | 대부분 97~98% 안정적 | DB Write가 EventLoop를 막아 메시지 drop → 개선 후 EventLoop 차단 제거로 안정적 처리
+Message 지연 (Latency) | 2,000 VUs 이상에서 최대 7,697ms | 대부분 수십~수백 ms, 3,000 VUs 최대 1.13초 | 저장/전송 분리로 flush 지연 최소화, 순간 버스트 시 일부 지연 발생
+HTTP/API 처리 | Thread Pool 고갈로 2,000 VUs 이상 실패율 급증 | Non-Blocking 처리로 안정적 | Non-Blocking WebFlux + Netty 구조 적용으로 안정적 처리
+
 
 
