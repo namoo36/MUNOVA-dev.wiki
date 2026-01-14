@@ -143,7 +143,7 @@ VUs | HTTP_req_failed | APILatency (avg)
 
 ## 3-2. RSocket + Netty + WebFlux 기반 접근
 
-### 모델 전환: Servlet → WebFlux
+### 1) 모델 전환: Servlet → WebFlux
 - HTTP 처리 모델을  `Blocking Servlet` → `Non-Blocking Reactive Model`로 전환
 - Spring WebFlux + Netty 기반 이벤트 루프 모델을 적용, Thread 점유 방식에서 이벤트 기반 처리로 전환
 
@@ -183,7 +183,7 @@ public Mono<OneToOneChatResponseDto> createOneToOneChatRoom(Long productId, Long
 </details>
 <br>
 
-### 메시징 프로토콜 전환: STOMP → RSocket
+### 2) 메시징 프로토콜 전환: STOMP → RSocket
 - `Pub/Sub` 중심 모델에서, `Request/Response` · `Fire&Forget` · `Streaming` 을 모두 지원하는 메시징 모델로 전환
 - `STOMP`의 단순 채널 구독 구조 대신, `Reactive Stream` + `backpressure` 기반 안정적 메시지 구조 구축
 - 서버는 `ChatId` 단위로 메시지 스트림 관리, 각 클라이언트와 1:1로 바인딩된 Personal Stream 생성해 안정적인 메시지 전달
@@ -250,7 +250,7 @@ public Sinks.Many<ChatMessage> getOrCreateSink(Long chatId, RSocketRequester req
 </details>
 <br>
 
-### 세션 및 메시징 구조 재설계
+### 3) 세션 및 메시징 구조 재설계
 - `STOMP` 기반 구조에서는 `Topic` 단위 Broadcast 만 가능하고, 사용자별 연결/세션 관리가 사실상 불가능
 - `RSocket` 환경에서 `RSocketRequester` 를 통해 사용자 별 세션 추적, 채팅방 단위 연결 관리, 개인 `Sink` 단위 메시지 제어가 가능하도록 재설계
 - __구현 목표__
@@ -341,7 +341,7 @@ public class RoomSessionManager {
 </details>
 <br>
 
-### DB Layer 전환: JDBC → R2DBC
+### 4) DB Layer 전환: JDBC → R2DBC
 - 동기 `Blocking JDBC` → 비동기 `Non-Blocking R2DBC` 로 전환
 - DB 조회/검증/검색 흐름을 Mono·Flux 기반 Reactive Query 구조로 재설계
 
@@ -407,36 +407,36 @@ public Flux<Chat> searchGroupChats(String keyword, List<Long> tagIds, Long membe
 
 ## 4. 결과
 
-### 4-1. 개선 전: STOMP (Servlet 기반) 
+### 1) 개선 전: STOMP (Servlet 기반) 
 
 <img width="600" alt="STOMP delivery" src="https://github.com/user-attachments/assets/6f2868c6-2b31-414e-97c8-d6d0db5bd357" />
 
-__1) HTTP/API 처리__
+__HTTP/API 처리__
 - 1,000 VUs까지는 안정적
 - 1,500 VUs부터 HTTP 요청 실패율 급증(41%), 2,000 VUs에서는 거의 79%가 실패
 
-__2) 메시지 처리__ 
+__메시지 처리__ 
 - 메시지 처리(`message sent`/`received`)는 거의 100% 성공
 - `Latency` 비교적 안정적
 
-__3) 해석__
+__해석__
 - HTTP/API 요청은 1,500 VUs 이상부터 Thread Pool 고갈로 인해 실패율 급증
 - 메시지 전송 처리는 HTTP 요청 처리와 별도의 Worker Thread에서 처리되며, Blocking Thread 기반이기 때문에 버퍼 초과나 drop 현상이 적음 → HTTP API 요청은 실패해도 메시지 전송은 성공할 수 있음
 <br>
 
-### 4-2. 개선 후: RSocket + WebFlux + Netty
+### 2) 개선 후: RSocket + WebFlux + Netty
 
 <img width="600" alt="STOMP delivery" src="https://github.com/user-attachments/assets/b4825ef6-8e60-4839-89d9-a35515dd94d8" />
 
-__1) HTTP/API 처리__
+__HTTP/API 처리__
 - `CONNECT`, `JOIN`, `CHAT CREATE` 단계는 3,000 VUs까지 안정적으로 처리
 
-__2) 메시지 처리__ 
+__메시지 처리__ 
 - 1,000 ~ 1,500 VUs까지 메시지 전송/수신 정상적으로 수행, `MESSAGE latency` 200 ~ 500ms 수준 유지
 - 2,000 VUs 이상에서 메시지 전송 실패율 급격히 증가 (약 50%), `MESSAGE latency` 급증 (최대 7,697ms)
 - 일부 메시지 유실
 
-__3) 해석__
+__해석__
 - HTTP 요청은 이벤트 루프 기반 `Non-Blocking` 처리로 Thread Pool 고갈 문제가 없어 안정적으로 처리하는 양상을 보임
 - 메시지 처리의 경우 
   - 클라이언트의 메시지 소비 속도보다 서버의 메시지 발행 속도가 빨라서 Sink Buffer가 가득 차게 되면서 메시지가 drop 되거나 `emit` 지연 발생
@@ -453,7 +453,7 @@ HTTP/API 처리 안정성 | 1,500 VUs부터 실패율 급증(41%), 2,000 VUs에�
 
 <br>
 
-### 4-3. 결론 
+### 3) 결론 
 
 `Servlet + STOMP` 구조에서는 동시 요청 처리 한계가 명확하여 대규모 동시 메시지 처리 환경에는 적합하지 않다고 판단했으며, 이에 따라 `RSocket + WebFlux + Netty` 기반으로 구조를 전환하여 HTTP/API 처리 안정성을 개선하, 1,000 ~ 1,500 VUs 구간에서 메시지 처리 안정성을 확보할 수 있었습니다. 
 
