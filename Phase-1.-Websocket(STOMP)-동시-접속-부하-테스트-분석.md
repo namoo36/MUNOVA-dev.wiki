@@ -133,7 +133,7 @@ VUs | 지표 | 개선 전 | 개선 후 | 변화
 <br>
 
 
-#### ③ TCP backlog(somaxconn / tcp_max_syn_backlog) 튜닝 결과
+#### ③ TCP backlog 튜닝 결과
 
 <img width="600" alt="스크린샷 2025-12-24 153531" src="https://github.com/user-attachments/assets/6eeee09f-08cd-4220-ae26-589dc86999d6" />
 
@@ -198,7 +198,7 @@ __병목 요약__
 - 일부 구간에서 `ws_connect_time`이 오히려 감소한 것처럼 보이나, 이는 성공한 연결만 통계에 포함된 편향 때문
 - succeeded 정체 지점이 Tomcat 기본 `maxConnections=8192`와 정확히 일치
 
-#### ② `maxConnections` 튜닝 후 결과
+#### ② `maxConnections` 튜닝 결과
 
 <img width="600" alt="maxconnection" src="https://github.com/user-attachments/assets/0996cdf3-7c53-468e-8d91-4c2768a0e334" />
 
