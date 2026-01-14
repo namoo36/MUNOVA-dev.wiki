@@ -44,7 +44,7 @@ WebSocket 단계별 내부 동작에 대한 정리 자료와 단계별 병목 �
 
 ## 3-1. TCP/Handshake 단계 병목 분석 및 커널/OS 튜닝
 ### 1) 문제 상황
-- burst 구간에서 WebSocket 연결 지연 급증, 일부 연결은 `STOMP CONNECTED` 이전 단계에서 실
+- burst 구간에서 WebSocket 연결 지연 급증, 일부 연결은 `STOMP CONNECTED` 이전 단계에서 실패
 - OS 레벨 에러(`No file descriptors available`)확인 <br>
   → 애플리케이션 로직 진입 이전(TCP 3way handshake/`accept()` 구간)에서 병목이 발생했다고 판단
 
@@ -60,31 +60,40 @@ SYN 수신 | SYN backlog 부족으로 재전송/지연 | `tcp_max_syn_backlog`
 
 <br>
 
-### 2) 원인 분석 및 개선
-__File descriptor(ulimit) 상향__
-- __원인 분석__
-  - `No file descriptors available` 에러를 근거로 `accept()` 호출 시 신규 소켓에 대한 FD 할당에서 실패했다고 판단
-- __개선__
-  - 목표 동접자 수(15,000) 및 JVM/프로세스 기본 사용량을 고려해 20,000으로 설정
-  - `ulimit -n = 20000`
+### 2) 원인 분석
 
-__accept queue(backlog) 확장__
-- __원인 분석__
-  - FD 문제 제거 후 handshake 성공률은 개선되었으나, `ws_connecting` 지연 발생 
-  - handshake 완료 속도가 `accept()` 속도를 초과했기 때문에 커널 큐가 포화된 것으로 판단
-- __개선__
-  - `accept queue` 실제 크기 = `min(listen(backlog), net.core.somaxconn)`
-  - `accept queue`는 일시적 지연 완충 해소를 위해 4,096으로 설정
-  - `net.core.somaxconn = 4096`
-  - `acceptCount = 4096` (listen backlog 값)
+__① File Descriptor 부족__
+- `No file descriptors available` 에러는 OS가 새 소켓을 위한 FD를 할당하지 못할 때 발생하는 에러로, `accept()` 호출 시 신규 소켓에 대한 FD 할당에서 실패해 `WebSocket handshake` 단계에서 일부 연결이 처리되지 못했을 가능성이 높다고 판단했습니다.
+- FD 수치(`ulimit -n`) 확인 필요
 
-__SYN backlog 튜닝__
-- __원인 분석__
-  - `SYN` 단계에서 재전송 및 handshake 지연이 누적될 경우 초기 연결이 급격히 느려짐
-- __개선__
-  - `SYN backlog`가 `accept queue`보다 작으면 `SYN` 단계에서 먼저 병목이 발생하기 때문에 최소한 `accept queue`보다 크기가 커야 함
-  - handshake 지연과 `SYN` 재전송 변동성의 완충을 고려했을 때 `somaxconn` 대비 2배 수준에서 가장 안정적인 결과 확인
-  - `tcp_max_syn_backlog = 2 × 4096 = 8192`
+__② accept queue(backlog) 포화__
+- 초기 연결 지연(`ws_connecting`)이 급격히 증가한 현상은 handshake 완료 속도가 `accept()` 처리 속도보다 빠를 경우 커널의 `accept queue`가 포화되면서 연결 요청이 지연되거나 일부 요청이 실패하면서 발생할 수 있습니다.
+- 커널 `accept queue(net.core.somaxconn, acceptCount)` 포화 값 확인
+
+__③ SYN backlog 부족__
+- SYN 단계에서 재전송 또는 `handshake` 지연이 발생하면 초기 연결 수립이 느려지며, 초기 burst 구간에서 handshake 지연 현상이 관찰된 것을 근거로, SYN backlog 부족도 영향을 미쳤을 가능성도 확인했습니다.
+
+
+<br>
+
+### 3) 개선
+
+__① File Descriptor 상향__
+- 목표 동접자 수(15,000) 및 JVM/프로세스 기본 사용량을 고려해 20,000으로 설정
+- 신규 소켓 생성 실패 제거
+- `ulimit -n = 20000`
+
+__② accept queue(backlog) 확장__
+- `accept queue` 실제 크기 = `min(listen(backlog), net.core.somaxconn)`
+- `accept queue`는 일시적 지연 완충 해소를 위해 4,096으로 설정
+- 순간적인 burst 시 연결 지연 완충
+- `net.core.somaxconn = 4096`
+- `acceptCount = 4096` (listen backlog 값)
+
+__③ SYN backlog 튜닝__
+- `SYN backlog`가 `accept queue`보다 작으면 `SYN` 단계에서 먼저 병목이 발생하기 때문에 최소한 `accept queue`보다 크기가 커야 함
+- handshake 지연과 `SYN` 재전송 변동성의 완충을 고려했을 때 `somaxconn` 대비 2배 수준에서 가장 안정적인 결과 확인
+- `tcp_max_syn_backlog = 2 × 4096 = 8192`
 
 <img width="400" alt="os" src="https://github.com/user-attachments/assets/d8a0f906-c9fa-4cd1-a1b6-1b4c412b0889" />
 <br> 
@@ -92,17 +101,25 @@ __SYN backlog 튜닝__
 
 <br><br>
 
-### 3) 결과 
+### 4) 결과 
 
-#### 개선 전
+#### ① 개선 전
 
-  <img width="600" alt="image" src="https://github.com/user-attachments/assets/0aad0b36-e92d-44da-ab66-a0e81995111e" />
-  
+<img width="600" alt="image" src="https://github.com/user-attachments/assets/0aad0b36-e92d-44da-ab66-a0e81995111e" />
+
+- `succeeded` : 5,000 VUs 48.36%, 10,000 VUs 30.18%
+- `ws_connecting` 지연 : 최대 13.26s  
+
 <br> 
 
-#### FD(`ulimit`) 튜닝 결과
+#### ② FD(`ulimit`) 튜닝 결과
   
   <img width="600" alt="스크린샷 2025-12-24 153531" src="https://github.com/user-attachments/assets/03a7d2b2-fd85-481d-b579-119418c750bb" />
+
+- __`No file descriptors available` 에러 제거__
+- __STOMP CONNECTED 기준 성공률 최대 약 3배 이상 개선__
+- __초기 연결 지연 시간 최대 79% 단축__
+
 <br><br>
 
 __비교 요약__
@@ -116,20 +133,18 @@ VUs | 지표 | 개선 전 | 개선 후 | 변화
 10,000 | `ws_connecting` (avg) | 13.26s | 4.68s | -64.7%
 
 
-__해석__
-
-- __`No file descriptors available` 에러 제거__
-- __STOMP CONNECTED 기준 성공률 최대 약 3배 이상 개선__
-- __초기 연결 지연 시간 최대 79% 단축__
-
 다만 10k~15k 구간에서는 HTTP upgrade까지의 지연이 여전히 수 초 단위로 발생하였으며, 큐(backlog)에서 병목이 발생했을 가능성이 높다고 판단했습니다.
 
 <br>
 
-#### TCP backlog(somaxconn / tcp_max_syn_backlog) 튜닝 결과
+#### ③ TCP backlog(somaxconn / tcp_max_syn_backlog) 튜닝 결과
 
 <img width="600" alt="스크린샷 2025-12-24 153531" src="https://github.com/user-attachments/assets/6eeee09f-08cd-4220-ae26-589dc86999d6" />
-<br><br>
+
+- __SYN backlog 및 accept queue 확장으로 burst 초입의 handshake 재전송/지연 완화__
+- __`ws_connecting`, `ws_connect_time` 지표 감소__
+
+<br>
 
 __비교 요약__
 
@@ -141,9 +156,6 @@ VUs | 지표 | backlog 튜닝 전 | backlog 튜닝 후 | 변화
 15,000 | succeeded | 92.54% | 96.27% | +3.73%p
 15,000 | ws_connecting (avg) | 10.76s | 7.44s | -30.9%
 
-__해석__
-- __SYN backlog 및 accept queue 확장으로 burst 초입의 handshake 재전송/지연 완화__
-- __`ws_connecting`, `ws_connect_time` 지표 감소__
 
 #### 결론
 > TCP handshake 및 accept 단계에서의 커널 큐 병목을 제거하고 목표 동접(15,000)에서도 대부분의 연결이 `CONNECTED`까지 도달할 수 있었습니다. 이후 병목은 커널이 아닌 애플리케이션 레벨(tomcat)로 이동하였습니다.
