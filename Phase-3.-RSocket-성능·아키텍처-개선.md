@@ -19,13 +19,13 @@ RSocket 기반 구조에서 Backpressure 적용 및 아키텍처 개선을 통�
 
 단계 | 지표 | 의미
 -- | -- | --
-End-to-End 시작 | E2E_startup | 테스트 시작 후 End-to-End 첫 메시지 완료까지 시간
-End-to-End 처리 | E2E_count | End-to-End 성공 건수 / 총 요청 건수
-채팅방 생성 | CHAT_CREATE | 채팅방 생성 API 지연 시간
-연결 | CONNECT | RSocket 연결 지연 시간
-참여 | JOIN | 채팅방 참여 지연 시간
-메시지 처리 | msg_latency | 메시지 전송 → 수신까지 평균 지연 시간
-메시지 전송률 | msg_sent/received | 발행된 메시지 수 / 실제 수신된 메시지 수
+End-to-End 시작 | `E2E_startup` | 테스트 시작 후 End-to-End 첫 메시지 완료까지 시간
+End-to-End 처리 | `E2E_count` | End-to-End 성공 건수 / 총 요청 건수
+채팅방 생성 | `CHAT_CREATE` | 채팅방 생성 API 지연 시간
+연결 | `CONNECT` | RSocket 연결 지연 시간
+참여 | `JOIN` | 채팅방 참여 지연 시간
+메시지 처리 | `msg_latency` | 메시지 전송 → 수신까지 평균 지연 시간
+메시지 전송률 | `msg_sent/received` | 발행된 메시지 수 / 실제 수신된 메시지 수
 
 <br>
 
