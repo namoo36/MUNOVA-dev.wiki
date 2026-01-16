@@ -1,5 +1,5 @@
 ## 1. 목표
-- `RSocket + WebFlux + Netty` 기반 구조에서 발생한 메시지 손실 및 지연 문제를 개선하고, 확장 가능한 아키텍처 구조로 개선 및 성능 검을 목표로 합니다.
+- `RSocket + WebFlux + Netty` 기반 구조에서 발생한 메시지 손실 및 지연 문제를 개선하고, 확장 가능한 아키텍처 구조로 개선 및 성능 검증을 목표로 합니다.
 - 실제 서비스 환경을 가정해 최대 3,000명의 동시 사용자가 참여하는 1:1 채팅방 생성, 메시지 전송, DB 저장, 메시지 정상 전달까지의 전체 흐름 안정성을 확인하고, 운영 가능 범위를 정의하는 것을 목표로 합니다.
 
 > 본 테스트에서 동시 접속자 수 산정 기준은 [⚙️ 테스트 환경 및 성능 목표](https://github.com/namoo36/MUNOVA-dev/wiki/%EB%B6%80%ED%95%98%ED%85%8C%EC%8A%A4%ED%8A%B8-%EC%84%B1%EB%8A%A5-%EB%AA%A9%ED%91%9C-%EB%B0%8F-%ED%85%8C%EC%8A%A4%ED%8A%B8-%ED%99%98%EA%B2%BD) 문서의 기준을 따릅니다.
@@ -25,7 +25,7 @@ End-to-End 처리 | E2E_count | End-to-End 성공 건수 / 총 요청 건수
 연결 | CONNECT | RSocket 연결 지연 시간
 참여 | JOIN | 채팅방 참여 지연 시간
 메시지 처리 | msg_latency | 메시지 전송 → 수신까지 평균 지연 시간
-메시지 성공률 | msg_sent/received | 발행된 메시지 수 / 실제 수신된 메시지 수
+메시지 전송률 | msg_sent/received | 발행된 메시지 수 / 실제 수신된 메시지 수
 
 <br>
 
@@ -272,7 +272,10 @@ __③ 스케일 아웃 환경 한계__
 - __Fanout Exchange 지원__ 
   - 하나의 메시지를 모든 서버로 브로드캐스트 가능, 스케일 아웃 환경에서의 메시지 동기화 문제를 해결
 
-<br>
+<img width="500" alt="munova (3) - 복사본" src="https://github.com/user-attachments/assets/44300a11-b2ce-42a4-9cea-fc322c092dc0" />
+
+
+<br><br>
 
 #### ② 구조 설계
 
@@ -291,7 +294,9 @@ __③ 스케일 아웃 환경 한계__
 
 본 서비스는 단순함과 확장성을 위해 2번 방식을 채택했으며, 브로커가 모든 서버로 메시지를 전달하므로 서버 추가 시에도 별도 로직 없이 즉시 메시지 수신이 가능해 확장성과 유지보수가 용이합니다.
 
-<br>
+<img width="600" alt="munova (4)" src="https://github.com/user-attachments/assets/5cd4bbeb-2132-463c-b208-7d77764fc1d3" />
+
+<br><br>
 
 #### ③ ProducerService 구현(메시지 발행)
 
