@@ -426,7 +426,8 @@ __해석__
 
 ### 2) 개선 후: RSocket + WebFlux + Netty
 
-<img width="600" alt="STOMP delivery" src="https://github.com/user-attachments/assets/b4825ef6-8e60-4839-89d9-a35515dd94d8" />
+<img width="600" alt="RSocket Delivery" src="https://github.com/user-attachments/assets/6bb4b970-0111-4121-bfad-2e3b8f62f17b" />
+
 
 __HTTP/API 처리__
 - `CONNECT`, `JOIN`, `CHAT CREATE` 단계는 3,000 VUs까지 안정적으로 처리
