@@ -426,7 +426,7 @@ __해석__
 
 ### 2) 개선 후: RSocket + WebFlux + Netty
 
-<img width="600" alt="RSocket Delivery" src="https://github.com/user-attachments/assets/6bb4b970-0111-4121-bfad-2e3b8f62f17b" />
+<img width="700" alt="RSocket Delivery" src="https://github.com/user-attachments/assets/6bb4b970-0111-4121-bfad-2e3b8f62f17b" />
 
 
 __HTTP/API 처리__
