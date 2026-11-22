@@ -104,7 +104,8 @@ __③ SYN backlog 튜닝__
 
 #### ① 개선 전
 
-<img width="600" alt="image" src="https://github.com/user-attachments/assets/0aad0b36-e92d-44da-ab66-a0e81995111e" />
+<img width="600" alt="image" src="https://github.com/user-attachments/assets/ceaf7d44-d977-48a8-ab19-7a567241766c" />
+
 
 - `succeeded` : 5,000 VUs 51.64%, 10,000 VUs 30.18%
 - `ws_connecting` 지연 : 최대 13.26s  
