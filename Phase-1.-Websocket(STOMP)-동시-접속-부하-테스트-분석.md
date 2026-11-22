@@ -66,7 +66,7 @@ WebSocket 단계별 내부 동작에 대한 정리 자료와 단계별 병목 �
 
 __① File Descriptor 부족__
 - `No file descriptors available` 에러는 OS가 새 소켓을 위한 FD를 할당하지 못할 때 발생하는 에러로, `accept()` 호출 시 신규 소켓에 대한 FD 할당에서 실패해 `WebSocket handshake` 단계에서 일부 연결이 처리되지 못했을 가능성이 있음
-- 컨테이너의 FD 한도(`ulimit -n`)가 목표 동접자 수(15,000)보다 크게 낮은 기본값임을 확인
+- 컨테이너의 FD 한도(`ulimit -n`)가 512로, 목표 동접자 수(15,000)보다 크게 낮음을 확인
 
 __② accept queue(backlog) 포화__
 - 초기 연결 지연(`ws_connecting`)의 급증은 handshake 완료 속도가 `accept()` 처리 속도보다 빠를 경우 커널의 `accept queue`가 포화되면서 연결 요청이 지연되거나 일부 요청이 실패하면서 발생할 수 있음
@@ -91,7 +91,7 @@ SYN 수신 | SYN backlog 부족으로 재전송/지연 | `tcp_max_syn_backlog`
 __① File Descriptor 상향__
 - 목표 동접자 수(15,000) 및 JVM/프로세스 기본 사용량을 고려해 20,000으로 설정
 - 신규 소켓 생성 실패 제거
-- `ulimit -n = 20000`
+- `ulimit -n` : 512 → 20000
 
 __② accept queue(backlog) 확장__
 - `accept queue` 실제 크기 = `min(listen(backlog), net.core.somaxconn)`
@@ -100,9 +100,9 @@ __② accept queue(backlog) 확장__
 - `acceptCount = 4096` (listen backlog 값)
 
 __③ SYN backlog 튜닝__
-- `SYN backlog`가 `accept queue`보다 작으면 `SYN` 단계에서 먼저 병목이 발생하기 때문에 최소한 `accept queue`보다 크기가 커야 함
-- handshake 지연과 `SYN` 재전송 변동성의 완충을 고려했을 때 `somaxconn` 대비 2배 수준으로 조정
-- `tcp_max_syn_backlog = 2 × 4096 = 8192`
+- handshake가 완료되지 않은 연결을 보관하는 `SYN backlog`도 `accept queue`와 함께 확장
+- `accept queue`(4,096)보다 여유 있게 2배 수준으로 설정
+- `tcp_max_syn_backlog = 8192`
 
 <img width="400" alt="os" src="https://github.com/user-attachments/assets/d8a0f906-c9fa-4cd1-a1b6-1b4c412b0889" />
 
@@ -176,7 +176,7 @@ VUs | 지표 | backlog 튜닝 전 | backlog 튜닝 후 | 변화
 
 ## 3-2. WebSocket 동시 연결 유지 한계 분석
 ### 1) 문제 상황
-- burst 테스트는 `CONNECTED` 직후 연결을 종료해 드러나지 않았으나, 연결을 90초 동안 유지하는 Load Test에서 아래 현상이 나타남
+- burst 테스트는 `CONNECTED` 직후 연결을 종료해 연결 실패로는 드러나지 않았으나, 연결을 90초 동안 유지하는 Load Test에서 아래 현상이 나타남
 - 일부만 `CONNECTED`까지 도달, 나머지는 `connecting` 상태로 대기하다 `timeout` 발생
 - `session_duration`이 목표보다 짧게 측정됨
 - `succeeded`가 특정 수치(8,191)에서 정체되는 패턴 관측
@@ -237,6 +237,7 @@ VUs | 지표 | 개선 전 | 개선 후 | 변화
 ### 1) 부하 발생기와 서버를 같은 로컬 머신에서 실행
 - 측정된 연결 지연에 부하 발생기(k6) 자체의 자원 경합이 섞여 있을 수 있음
 - 18,000 VUs 구간은 부하 발생기의 임시 포트 수에 막혀 서버의 실제 상한을 확인하지 못함
+- 서버는 macOS의 Docker 컨테이너에서 실행되어 호스트에서 컨테이너로 가는 접속이 Docker의 포트 전달 계층을 거쳤으며, 이 계층이 지연에 미친 영향을 분리하지 못함
 
 ### 2) 큐 포화를 직접 확인하지 못함
 - `accept queue`, `SYN backlog` 포화는 설정값과 튜닝 전후의 결과 변화로 추정한 것
