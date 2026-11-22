@@ -183,7 +183,7 @@ VUs | 지표 | backlog 튜닝 전 | backlog 튜닝 후 | 변화
 ### 4) 결과
 #### ① 개선 전
 
-<img width="600" alt="load 개선전" src="https://github.com/user-attachments/assets/12e17eca-1c12-47d0-9863-b96747cd395d" />
+<img width="600" alt="image" src="https://github.com/user-attachments/assets/3fa6294e-1194-4b3c-847f-ff85aea7c28b" />
 
 - 10,000 VUs 이상에서 `succeeded`가 8,191 근처에서 정체
 - `session_duration`이 목표 hold 시간(90s)을 넘기지 못함
