@@ -1,21 +1,29 @@
 
+## 요약
+- STOMP 서버에 최대 15,000개의 동시 접속을 걸어 연결 단계의 병목을 계층별로 확인
+- FD 한도 → TCP 대기열 → Tomcat 최대 연결 수 순서로 조정
+- 점진 접속 기준 15,000개 연결 100% 수립 및 90초 유지, burst 기준 96.27% 성공
+
+<br>
+
 ## 1. 목표
-- 메시지 처리 비용을 제외한 상태에서 연결 수립 구간(TCP 3-way handshake → HTTP Upgrade → STOMP CONNECTED)에서의 대규모 동시 연결 및 유지 능력만을 검증하는 것을 목표로 진행하였습니다. STOMP CONNECTED 이후 메시지는 전송하지 않으며, 세션은 idle 상태로 유지되도록 진행했습니다.
+- 메시지 처리 비용을 제외한 상태에서 연결 수립 구간(TCP 3-way handshake → HTTP Upgrade → STOMP CONNECTED)에서의 대규모 동시 연결 및 유지 능력만을 검증하는 것을 목표로 진행하였습니다. STOMP CONNECTED 이후 메시지는 전송하지 않으며, Load Test에서는 세션을 idle 상태로 유지하도록 진행했습니다.
 - 로컬 환경에서 **최대 15,000개의 동시 연결을 안정적으로 수립 및 유지**할 수 있는지를 목표로 했습니다.
 
 > 본 테스트에서 테스트 환경 및 동시 접속자 수 산정 기준은 [⚙️ 테스트 환경 및 성능 목표](https://github.com/namoo36/MUNOVA-dev/wiki/%EB%B6%80%ED%95%98%ED%85%8C%EC%8A%A4%ED%8A%B8-%EC%84%B1%EB%8A%A5-%EB%AA%A9%ED%91%9C-%EB%B0%8F-%ED%85%8C%EC%8A%A4%ED%8A%B8-%ED%99%98%EA%B2%BD) 문서의 기준을 따릅니다.
 <br> 
 
 ## 2. 부하 테스트 시나리오 및 지표
-### Phase 1. WebSocket Handshake 처리 능력
+### Burst Test: WebSocket Handshake 처리 능력
 - __테스트 시나리오__:
   - 각 구간별 동시 접속 burst 발생
   - 각 VU는 STOMP `CONNECTED` 수신 직후 연결 종료 → 연결 수립 처리량을 보는 테스트로, 동시에 열려 있는 연결 수는 VUs보다 적음
   - VUs: 500 → 1,000 → 2,000 → 5,000 → 10,000 → 15,000명
 - __목적__:
   - 연결 수립 구간의 처리량 한계 확인
+  - 서버 재시작·배포 직후 끊겼던 사용자가 한꺼번에 재접속하는 상황을 가정
 
-### Phase 2. WebSocket Load Test
+### Load Test: WebSocket 동시 연결 유지
 - __테스트 시나리오__:
   - 점진적 ramp-up(30s) → 유지(1m) → ramp-down(30s)
   - 각 세션은 연결 후 90초(ramp-up 30s + 유지 1m) 동안 유지한 뒤 종료 → 유지 구간 1분 동안 전체 VUs가 동시에 연결된 상태
@@ -37,7 +45,7 @@ STOMP 연결 | `ws_connect_time` | HTTP Upgrade 완료 → STOMP `CONNECTED` fra
 
 ## 3. 단계별 병목 및 접근
 WebSocket 연결 및 유지 실패 문제를 TCP 연결 수립 단계 별로 분리하여 분석하고, 앞단 병목부터 순차적으로 제거하는 방식으로 접근하였습니다. 
-본 테스트는 Docker 환경에서 수행되었으며, 연결 수립 단계의 병목은 `docker-compose`를 통해 설정한 Host 커널 파라미터로 조정하였고, 동시 연결 상한은 애플리케이션(Tomcat) 설정을 통해 분리하여 개선하였습니다.
+본 테스트는 Docker 환경에서 수행되었으며, 연결 수립 단계의 병목은 `docker-compose`를 통해 컨테이너에 적용한 커널 파라미터(`sysctls`)로 조정하였고, 동시 연결 상한은 애플리케이션(Tomcat) 설정을 통해 분리하여 개선하였습니다.
 
 WebSocket 단계별 내부 동작에 대한 정리 자료와 단계별 병목 지점 분석 및 제어 지표들에 대한 자세한 내용은 아래 문서에 정리해두었습니다.
 > → [📚 WebSocket (STOMP) 기본 구조 & 메시지 흐름](https://github.com/namoo36/MUNOVA-dev/wiki/%5B%EC%9D%B4%EB%A1%A0%5D-WebSocket-(STOMP)-%EA%B8%B0%EB%B3%B8-%EA%B5%AC%EC%A1%B0-&-%EB%A9%94%EC%8B%9C%EC%A7%80-%ED%9D%90%EB%A6%84) <br>
@@ -250,4 +258,6 @@ VUs | 지표 | 개선 전 | 개선 후 | 변화
 
 이번 테스트를 통해 TCP 연결 수립부터 WebSocket(STOMP) `CONNECTED` 단계까지의 커널 및 애플리케이션 레벨 병목을 단계적으로 해소하고, 점진적으로 접속하는 조건에서 15,000개의 동시 연결을 90초 동안 유지할 수 있음을 확인하였습니다. 접속이 한꺼번에 몰리는 burst 조건에서는 15,000 VUs 기준 96.27%가 연결에 성공했습니다.
 
-연결 수립 단계에 대한 검증이 완료됨에 따라, 이후 테스트는 실제 메시지 전송 및 처리 경로의 병목을 분석하여 전체 메시지 흐름에 대한 안정성 및 성능을 평가하는 방향으로 진행할 예정입니다.
+연결 수립 단계에 대한 검증이 완료됨에 따라, 이후 테스트에서는 실제 메시지 전송 및 처리 경로의 병목을 분석하여 전체 메시지 흐름에 대한 안정성 및 성능을 평가했습니다.
+
+> → [Phase 2. RSocket(Netty) vs STOMP(Tomcat) 비교](https://github.com/namoo36/MUNOVA-dev/wiki/Phase-2.-RSocket(Netty)-vs-STOMP(Tomcat)-%EB%B9%84%EA%B5%90)
