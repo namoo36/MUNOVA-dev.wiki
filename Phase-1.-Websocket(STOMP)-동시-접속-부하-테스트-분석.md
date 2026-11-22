@@ -108,7 +108,7 @@ __③ SYN backlog 튜닝__
 
 
 - `succeeded` : 5,000 VUs 51.64%, 10,000 VUs 30.18%
-- `ws_connecting` 지연 : 최대 13.26s  
+- `ws_connecting` 지연 : 평균 13.26s (10,000 VUs)  
 
 <br> 
 
