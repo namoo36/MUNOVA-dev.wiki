@@ -17,6 +17,7 @@
 ### Phase 2. WebSocket Load Test
 - __테스트 시나리오__:
   - 점진적 ramp-up(30s) → 유지(1m) → ramp-down(30s)
+  - 각 세션은 연결 후 90초(ramp-up 30s + 유지 1m) 동안 유지한 뒤 종료 → 유지 구간 1분 동안 전체 VUs가 동시에 연결된 상태
   - VUs: 500 → 1,000 → 2,000 → 5,000 → 10,000 → 15,000명
 - __목적__:
   - 지속적으로 유지 가능한 active WebSocket 세션 수
@@ -27,6 +28,7 @@
 -- | -- | --
 WebSocket 연결 | `ws_connecting` |TCP 3-way handshake → HTTP Upgrade 완료까지의 시간
 STOMP 연결 | `ws_connect_time` | HTTP Upgrade 완료 → STOMP `CONNECTED` frame 수신까지의 시간
+세션 유지 | `session_duration` | 세션이 유지된 시간 (목표 90초)
 연결 성공 | `succeeded` | STOMP `CONNECTED`까지 도달한 비율
 
 
