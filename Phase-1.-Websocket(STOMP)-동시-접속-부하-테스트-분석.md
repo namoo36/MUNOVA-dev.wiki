@@ -106,7 +106,7 @@ __③ SYN backlog 튜닝__
 
 <img width="600" alt="image" src="https://github.com/user-attachments/assets/0aad0b36-e92d-44da-ab66-a0e81995111e" />
 
-- `succeeded` : 5,000 VUs 48.36%, 10,000 VUs 30.18%
+- `succeeded` : 5,000 VUs 51.64%, 10,000 VUs 30.18%
 - `ws_connecting` 지연 : 최대 13.26s  
 
 <br> 
@@ -125,7 +125,7 @@ __비교 요약__
 
 VUs | 지표 | 개선 전 | 개선 후 | 변화
 -- | -- | -- | -- | --
-5,000 | `succeeded` | 48.36% (2,582) | 100% (5,000) | +51.64%p
+5,000 | `succeeded` | 51.64% (2,582) | 100% (5,000) | +48.36%p
 10,000 | `succeeded` | 30.18% (3,018) | 96.72% (9,672) | +66.54%p (≈3.2배)
 15,000 | `succeeded` | 측정 불가 | 92.54% (13,882) | 신규 측정
 5,000 | `ws_connecting` (avg) | 11.42s | 2.39s | -79%
