@@ -105,8 +105,10 @@ __③ SYN backlog 튜닝__
 - `tcp_max_syn_backlog = 2 × 4096 = 8192`
 
 <img width="400" alt="os" src="https://github.com/user-attachments/assets/d8a0f906-c9fa-4cd1-a1b6-1b4c412b0889" />
-<br> 
-<img width="250" alt="acceptCount" src="https://github.com/user-attachments/assets/12d21d4d-18d7-4b91-a4a9-b5dea01c7531" /> 
+
+```properties
+server.tomcat.accept-count=4096
+```
 
 <br><br>
 
