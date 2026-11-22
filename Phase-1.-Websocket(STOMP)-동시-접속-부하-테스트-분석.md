@@ -1,6 +1,6 @@
 
 ## 1. 목표
-- 메시지 처리 비용을 제외한 상태에서 순수한 TCP 연결 수립 구간(TCP 3-way handshake → HTTP Upgrade → STOMP CONNECTED)에서의 대규모 동시 연결 및 유지 능력만을 검증하는 것을 목표로 진행하였습니다. STOMP CONNECTED 이후 메시지는 전송하지 않으며, 세션은 idle 상태로 유지되도록 진행했습니다.
+- 메시지 처리 비용을 제외한 상태에서 연결 수립 구간(TCP 3-way handshake → HTTP Upgrade → STOMP CONNECTED)에서의 대규모 동시 연결 및 유지 능력만을 검증하는 것을 목표로 진행하였습니다. STOMP CONNECTED 이후 메시지는 전송하지 않으며, 세션은 idle 상태로 유지되도록 진행했습니다.
 - 로컬 환경에서 **최대 15,000개의 동시 연결을 안정적으로 수립 및 유지**할 수 있는지를 목표로 했습니다.
 
 > 본 테스트에서 테스트 환경 및 동시 접속자 수 산정 기준은 [⚙️ 테스트 환경 및 성능 목표](https://github.com/namoo36/MUNOVA-dev/wiki/%EB%B6%80%ED%95%98%ED%85%8C%EC%8A%A4%ED%8A%B8-%EC%84%B1%EB%8A%A5-%EB%AA%A9%ED%91%9C-%EB%B0%8F-%ED%85%8C%EC%8A%A4%ED%8A%B8-%ED%99%98%EA%B2%BD) 문서의 기준을 따릅니다.
@@ -10,6 +10,7 @@
 ### Phase 1. WebSocket Handshake 처리 능력
 - __테스트 시나리오__:
   - 각 구간별 동시 접속 burst 발생
+  - 각 VU는 STOMP `CONNECTED` 수신 직후 연결 종료 → 연결 수립 처리량을 보는 테스트로, 동시에 열려 있는 연결 수는 VUs보다 적음
   - VUs: 500 → 1,000 → 2,000 → 5,000 → 10,000 → 15,000명
 - __목적__:
   - 연결 수립 구간의 처리량 한계 확인
@@ -18,7 +19,7 @@
 - __테스트 시나리오__:
   - 점진적 ramp-up(30s) → 유지(1m) → ramp-down(30s)
   - 각 세션은 연결 후 90초(ramp-up 30s + 유지 1m) 동안 유지한 뒤 종료 → 유지 구간 1분 동안 전체 VUs가 동시에 연결된 상태
-  - VUs: 500 → 1,000 → 2,000 → 5,000 → 10,000 → 15,000명
+  - VUs: 1,000 → 2,000 → 5,000 → 10,000 → 15,000명 (튜닝 후 18,000명 추가)
 - __목적__:
   - 지속적으로 유지 가능한 active WebSocket 세션 수
 
@@ -57,11 +58,11 @@ WebSocket 단계별 내부 동작에 대한 정리 자료와 단계별 병목 �
 
 __① File Descriptor 부족__
 - `No file descriptors available` 에러는 OS가 새 소켓을 위한 FD를 할당하지 못할 때 발생하는 에러로, `accept()` 호출 시 신규 소켓에 대한 FD 할당에서 실패해 `WebSocket handshake` 단계에서 일부 연결이 처리되지 못했을 가능성이 있음
-- FD 수치(`ulimit -n`) 확인 필요
+- 컨테이너의 FD 한도(`ulimit -n`)가 목표 동접자 수(15,000)보다 크게 낮은 기본값임을 확인
 
 __② accept queue(backlog) 포화__
-- 초기 연결 지연(`ws_connecting`)이 급증은 handshake 완료 속도가 `accept()` 처리 속도보다 빠를 경우 커널의 `accept queue`가 포화되면서 연결 요청이 지연되거나 일부 요청이 실패하면서 발생할 수 있음
-- 커널 큐 포화 여부는 `accept queue(net.core.somaxconn, acceptCount)` 값으로 확인
+- 초기 연결 지연(`ws_connecting`)의 급증은 handshake 완료 속도가 `accept()` 처리 속도보다 빠를 경우 커널의 `accept queue`가 포화되면서 연결 요청이 지연되거나 일부 요청이 실패하면서 발생할 수 있음
+- `accept queue` 크기를 결정하는 `net.core.somaxconn`, `acceptCount` 설정값을 확인
 
 __③ SYN backlog 부족__
 - SYN 단계에서 재전송 또는 `handshake` 지연이 발생하면 초기 연결 수립이 느려짐
@@ -87,7 +88,6 @@ __① File Descriptor 상향__
 __② accept queue(backlog) 확장__
 - `accept queue` 실제 크기 = `min(listen(backlog), net.core.somaxconn)`
 - `accept queue`는 일시적인 burst 구간에서 발생할 수 있는 연결 지연을 완충하기 위해 4,096으로 설정
-- 순간적인 burst 시 연결 지연 완충
 - `net.core.somaxconn = 4096`
 - `acceptCount = 4096` (listen backlog 값)
 
@@ -119,8 +119,8 @@ __③ SYN backlog 튜닝__
   <img width="600" alt="스크린샷 2025-12-24 153531" src="https://github.com/user-attachments/assets/03a7d2b2-fd85-481d-b579-119418c750bb" />
 
 - __`No file descriptors available` 에러 제거__
-- __STOMP CONNECTED 기준 성공률 최대 약 3배 이상 개선__
-- __초기 연결 지연 시간 최대 79% 단축__
+- __STOMP CONNECTED 기준 성공률 약 3.2배 개선 (10,000 VUs)__
+- __초기 연결 지연 시간 79% 단축 (5,000 VUs)__
 
 <br>
 
@@ -130,7 +130,7 @@ VUs | 지표 | 개선 전 | 개선 후 | 변화
 -- | -- | -- | -- | --
 5,000 | `succeeded` | 51.64% (2,582) | 100% (5,000) | +48.36%p
 10,000 | `succeeded` | 30.18% (3,018) | 96.72% (9,672) | +66.54%p (≈3.2배)
-15,000 | `succeeded` | 측정 불가 | 92.54% (13,882) | 신규 측정
+15,000 | `succeeded` | 측정 불가 | 92.54% (13,882) | -
 5,000 | `ws_connecting` (avg) | 11.42s | 2.39s | -79%
 10,000 | `ws_connecting` (avg) | 13.26s | 4.68s | -64.7%
 <br>
@@ -159,20 +159,21 @@ VUs | 지표 | backlog 튜닝 전 | backlog 튜닝 후 | 변화
 <br>
 
 #### ④ 결론
-- TCP handshake 및 `accept()` 단계에서 발생했던 커널/OS 레벨 병목은 `FD`, `accept queue`, `SYN backlog` 튜닝으로 제거했습니다.
-- 목표 동접(15,000)에서도 대부분 연결이 `CONNECTED`까지 정상적으로 도달하는 것을 확인했습니다.
-- 다만 10,000~15,000 VUs 구간에서는 HTTP Upgrade 지연이 여전히 수 초 단위로 발생하였는데, 이는 애플리케이션 레벨에서의 처리 지연일 가능성이 높다고 판단했습니다. 
+- TCP handshake 및 `accept()` 단계에서 발생했던 커널/OS 레벨 병목은 `FD`, `accept queue`, `SYN backlog` 튜닝으로 완화했습니다.
+- 목표 동접(15,000)에서도 대부분(96.27%)의 연결이 `CONNECTED`까지 정상적으로 도달하는 것을 확인했습니다.
+- 다만 10,000~15,000 VUs 구간에서는 연결 지연(`ws_connecting`)이 여전히 수 초 단위로 발생했으며, 이 테스트에서는 그 원인을 특정하지 못했습니다.
 <br>
 
 ## 3-2. WebSocket 동시 연결 유지 한계 분석
 ### 1) 문제 상황
+- burst 테스트는 `CONNECTED` 직후 연결을 종료해 드러나지 않았으나, 연결을 90초 동안 유지하는 Load Test에서 아래 현상이 나타남
 - 일부만 `CONNECTED`까지 도달, 나머지는 `connecting` 상태로 대기하다 `timeout` 발생
 - `session_duration`이 목표보다 짧게 측정됨
-- `succeeded`가 특정 수치(8,192)에서 정체되는 패턴 관측
+- `succeeded`가 특정 수치(8,191)에서 정체되는 패턴 관측
 
 ### 2) 원인 분석
 - Tomcat 기본 설정 값인 `maxConnections=8192`가 동시 유지 가능한 연결 수 상한을 만들어 `succeeded` 지표 정체 발생
-- 성공한 연결만 통계에 포함되어 `ws_connect_time`이나 `session_duration`이 실제보다 짧게 측정되는 현상 발생
+- `ws_connect_time`은 성공한 연결만 집계되어 실제보다 짧게 측정되고, `session_duration`은 일찍 종료된 실패 연결이 평균에 포함되어 목표(90s)보다 짧게 측정됨
 
 ### 3) 개선
 - 목표 동접자 수(15,000)를 고려하여 `maxConnections`를 20,000으로 조정
@@ -215,14 +216,24 @@ VUs | 지표 | 개선 전 | 개선 후 | 변화
 <br>
 
 #### ③ 결론
-- WebSocket 대규모 동시 접속에서 발생하는 연결 실패는 `FD` → `TCP backlog` → `Tomcat` 동시 연결 상한으로 이어지는 단계별 병목으로 발행한 것을 확인했습니다.
+- WebSocket 대규모 동시 접속에서 발생하는 연결 실패는 `FD` → `TCP backlog` → `Tomcat` 동시 연결 상한으로 이어지는 단계별 병목으로 발생한 것을 확인했습니다.
 - 각 단계별 개선(`FD` 상향 → `TCP backlog` 확장 → `maxConnections` 확장)으로 목표 동접 15,000 VUs에서도 모든 연결이 성공적으로 `CONNECTED` 상태에 도달하고, `session_duration`도 목표 hold 시간(90s)을 충족함을 확인했습니다.
 - 18,000 VUs 구간의 성공률 하락(90.81%)은 부하 발생기의 임시 포트 수(16,384개)에 막힌 것으로 추정되어, 이 환경에서는 서버의 실제 상한을 측정하지 못했습니다. 그 이상을 확인하려면 부하 발생기의 포트 범위를 넓히거나 부하 발생기를 여러 대로 나눠야 합니다.
 
 <br>
 
-## 4. 다음 단계
+## 4. 테스트의 한계
 
-이번 테스트를 통해 TCP 연결 수립부터 WebSocket(STOMP) `CONNECTED` 단계까지의 커널 및 애플리케이션 레벨 병목을 제거하고, 15,000 동시 연결을 안정적으로 수립·유지할 수 있음을 확인하였습니다.
+- __부하 발생기와 서버를 같은 로컬 머신에서 실행__: 측정된 연결 지연에는 부하 발생기(k6) 자체의 자원 경합이 섞여 있을 수 있으며, 18,000 VUs 구간은 부하 발생기의 임시 포트 수에 막혀 서버의 실제 상한을 확인하지 못함
+- __큐 포화를 직접 확인하지 못함__: `accept queue`, `SYN backlog` 포화는 설정값과 튜닝 전후의 결과 변화로 추정한 것이며, 커널 통계(큐 overflow, SYN drop 횟수)로 확인하지 못함
+- __설정을 묶어서 조정__: `somaxconn`, `acceptCount`, `tcp_max_syn_backlog`를 한 번에 변경해 각 설정의 개별 효과는 구분할 수 없음
+- __burst 15,000 VUs의 잔여 지연 원인 미특정__: 튜닝 후에도 남은 연결 실패(3.73%)와 평균 7.44s의 연결 지연이 서버 측 지연인지 부하 발생기 측 지연인지 분리하지 못함
+- __유지 테스트의 범위__: 메시지를 주고받지 않는 idle 연결을 90초 동안 유지한 결과이며, 메시지 송수신 시의 자원 사용(메모리, 스레드)은 이 테스트에서 다루지 않음
+
+<br>
+
+## 5. 다음 단계
+
+이번 테스트를 통해 TCP 연결 수립부터 WebSocket(STOMP) `CONNECTED` 단계까지의 커널 및 애플리케이션 레벨 병목을 단계적으로 해소하고, 점진적으로 접속하는 조건에서 15,000개의 동시 연결을 90초 동안 유지할 수 있음을 확인하였습니다. 접속이 한꺼번에 몰리는 burst 조건에서는 15,000 VUs 기준 96.27%가 연결에 성공했습니다.
 
 연결 수립 단계에 대한 검증이 완료됨에 따라, 이후 테스트는 실제 메시지 전송 및 처리 경로의 병목을 분석하여 전체 메시지 흐름에 대한 안정성 및 성능을 평가하는 방향으로 진행할 예정입니다.
