@@ -135,7 +135,8 @@ VUs | 지표 | 개선 전 | 개선 후 | 변화
 
 #### ③ TCP backlog 튜닝 결과
 
-<img width="600" alt="스크린샷 2025-12-24 153531" src="https://github.com/user-attachments/assets/6eeee09f-08cd-4220-ae26-589dc86999d6" />
+<img width="600" alt="image" src="https://github.com/user-attachments/assets/495f4e7a-5695-4a7d-8a5e-26e6ae0b629f" />
+
 
 - __SYN backlog 및 accept queue 확장으로 burst 초입의 handshake 재전송/지연 완화__
 - __`ws_connecting`, `ws_connect_time` 지표 감소__
